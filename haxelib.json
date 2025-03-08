@@ -1,0 +1,13 @@
+{
+  "name": "graphaxe-engine",
+  "url": "https://github.com/graphaxe/graphaxe-engine",
+  "license": "MPL-2.0",
+  "tags": ["graphaxe", "3d", "engine", "rendering", "view3d"],
+  "description": "Experimental 3D engine and display3d extensions for Graphaxe.",
+  "version": "0.0.1",
+  "classPath": "src",
+  "releasenote": "Initial scaffold with RenderView, View3D, and basic 3D scene primitives.",
+  "dependencies": {
+    "graphaxe": ""
+  }
+}

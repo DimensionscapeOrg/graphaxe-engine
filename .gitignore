@@ -1,0 +1,40 @@
+.graphaxe/
+.graphaxe-project.xml
+.haxe/
+.aedifex/
+.tmp-docs/
+.tmp-docs-probe/
+.tmp/
+/tmp/
+bin/
+obj/
+graphaxe-build/
+/out/
+/dist/
+/results/
+node_modules/
+*.n
+*.obj
+*.pdb
+*.ilk
+*.pch
+*.log
+
+# Generated API documentation; retain hand-authored docs and their builders.
+/docs/api/
+/docs/api.zip
+
+# Per-sample native builds (including named QA build variants).
+/samples/*/bin*/
+
+# Local credentials; retain example configuration.
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
