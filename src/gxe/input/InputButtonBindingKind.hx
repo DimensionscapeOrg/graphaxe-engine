@@ -1,0 +1,22 @@
+package gxe.input;
+
+/**
+ * Device kind used by an `InputButtonBinding`.
+ */
+enum abstract InputButtonBindingKind(String) from String to String
+{
+	/** Keyboard key binding. */
+	var KEY = "key";
+
+	/** Mouse button binding. */
+	var MOUSE_BUTTON = "mouseButton";
+
+	/** Gamepad button binding. */
+	var GAMEPAD_BUTTON = "gamepadButton";
+
+	/** Joystick button binding. */
+	var JOYSTICK_BUTTON = "joystickButton";
+
+	/** Joystick hat direction binding. */
+	var JOYSTICK_HAT = "joystickHat";
+}
