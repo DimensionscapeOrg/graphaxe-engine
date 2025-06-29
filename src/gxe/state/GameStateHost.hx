@@ -1,0 +1,746 @@
+package gxe.state;
+
+import gx.display.Sprite;
+import gx.events.EnterFrameEvent;
+import gx.events.Event;
+import gx.events.ResizeEvent;
+import gxe.display3d.Sprite3D;
+import gxe.display3d.View3D;
+import gxe.state.transitions.GameStateTransition;
+
+/**
+ * Display-list host and stack manager for `GameState`.
+ *
+ * The host owns stack semantics and stack visibility/update rules. States
+ * themselves stay lightweight composition roots with typed 2D roots plus one
+ * shared 3D scene root.
+ *
+ * Stack changes are queued while updates are running, which keeps enter/exit
+ * behavior deterministic even when states mutate the stack from inside
+ * `update()`.
+ *
+ * @event `gx.events.Event.ADDED_TO_STAGE` Enables automatic resize/update wiring when configured.
+ * @event `gx.events.Event.REMOVED_FROM_STAGE` Removes listeners managed by the host.
+ * @event `gx.events.Event.ENTER_FRAME` Advances the state stack when `autoUpdate` is enabled.
+ * @event `gx.events.ResizeEvent.RESIZE` Propagates logical size changes to states and transitions.
+ */
+class GameStateHost extends Sprite
+{
+	/** Whether the host should advance states from enter-frame events automatically. */
+	public var autoUpdate:Bool = true;
+	/** Whether stage resize events should be forwarded to the attached states. */
+	public var autoResize:Bool = true;
+	/** Top state on the stack, or `null`. */
+	public var currentState(get, never):GameState;
+	/** Number of states currently attached. */
+	public var numStates(get, never):Int;
+	/** Lazily created display container that owns visible state underlay roots. */
+	public var underlayRoot(get, never):Sprite;
+	/** Display container that owns visible state content roots. */
+	public var contentRoot(default, null):Sprite;
+	/** Lazily created display container that owns visible state overlay roots. */
+	public var overlayRoot(get, never):Sprite;
+	/** Lazily created display container that owns visible state HUD roots. */
+	public var hudRoot(get, never):Sprite;
+	/** Display container that owns active transition overlays above state content. */
+	public var transitionRoot(default, null):Sprite;
+	/** Active transition overlay, or `null`. */
+	public var transition(default, null):GameStateTransition;
+	/** Shared 3D view that hosts per-state `scene3D` roots. */
+	public var view3D(default, null):View3D;
+
+	private var applyingChanges:Bool = false;
+	private var stateStack:Array<GameState>;
+	private var updating:Bool = false;
+	private var queuedChanges:Array<GameStateHostChange>;
+	private var underlayRootValue:Sprite;
+	private var overlayRootValue:Sprite;
+	private var hudRootValue:Sprite;
+
+	/**
+	 * Creates an empty stack host with an eager content root, a transition root,
+	 * and lazily created optional 2D layer roots.
+	 */
+	public function new()
+	{
+		super();
+
+		stateStack = [];
+		queuedChanges = [];
+		contentRoot = new Sprite();
+		contentRoot.name = "gameStateHostContentRoot";
+		transitionRoot = new Sprite();
+		transitionRoot.name = "gameStateHostTransitionRoot";
+		addChild(contentRoot);
+		addChild(transitionRoot);
+
+		addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
+		addEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
+	}
+
+	/**
+	 * Replaces the full stack with a single state.
+	 *
+	 * @param next State that should become active. Pass `null` to clear the stack.
+	 */
+	public function switchState(next:GameState):Void
+	{
+		enqueueChange(new GameStateHostChange(SWITCH, next));
+	}
+
+	/**
+	 * Switches to a state while scheduling a transition overlay.
+	 *
+	 * @param next State that should become active after the switch.
+	 * @param transition Transition overlay to play above the stack.
+	 */
+	public function transitionTo(next:GameState, transition:GameStateTransition):Void
+	{
+		if (transition == null)
+		{
+			switchState(next);
+			return;
+		}
+
+		enqueueChange(new GameStateHostChange(TRANSITION_TO, next, transition));
+	}
+
+	/**
+	 * Pushes a state above the current top state.
+	 *
+	 * @param next State to push.
+	 */
+	public function pushState(next:GameState):Void
+	{
+		if (next == null) return;
+		enqueueChange(new GameStateHostChange(PUSH, next));
+	}
+
+	/**
+	 * Pops the current top state from the stack.
+	 *
+	 * @return The state that was on top when the pop was queued, or `null` when the stack was empty.
+	 */
+	public function popState():GameState
+	{
+		var previousTop = currentState;
+		enqueueChange(new GameStateHostChange(POP, null));
+		return previousTop;
+	}
+
+	/**
+	 * Removes every state from the stack and stops any active transition.
+	 */
+	public function clearStates():Void
+	{
+		enqueueChange(new GameStateHostChange(CLEAR, null));
+	}
+
+	/**
+	 * Plays a transition overlay without mutating the state stack.
+	 *
+	 * @param transition Transition instance to play.
+	 * @param fromState Optional source-state context.
+	 * @param toState Optional destination-state context.
+	 */
+	public function playTransition(transition:GameStateTransition, ?fromState:GameState, ?toState:GameState):Void
+	{
+		if (transition == null) return;
+		playTransitionInternal(transition, fromState, toState);
+	}
+
+	/**
+	 * Re-evaluates which stacked states should currently be visible.
+	 *
+	 * Use this after changing a live state's stack-visibility flags such as
+	 * `obscuresBelow`.
+	 */
+	public function refreshVisibility():Void
+	{
+		refreshStateVisibility();
+		syncActive3DCamera();
+	}
+
+	/**
+	 * Binds the shared 3D view used to host each state's `scene3D` root.
+	 *
+	 * @param view Shared `View3D` supplied by the owning game application.
+	 */
+	public function bindView3D(view:View3D):Void
+	{
+		if (view3D == view) return;
+
+		if (view3D != null)
+		{
+			view3D.removeFromParent();
+			for (state in stateStack)
+			{
+				var scene3D = state != null ? state.__peekScene3D() : null;
+				if (scene3D != null)
+				{
+					scene3D.removeFromParent();
+				}
+			}
+		}
+
+		view3D = view;
+
+		if (view3D != null)
+		{
+			addChildAt(view3D, getView3DInsertIndex());
+			for (state in stateStack)
+			{
+				var scene3D = state != null ? state.__peekScene3D() : null;
+				if (scene3D != null)
+				{
+					view3D.stage3D.addChild(scene3D);
+				}
+			}
+		}
+
+		refreshStateVisibility();
+		syncActive3DCamera();
+	}
+
+	/**
+	 * Stops and destroys the active transition overlay, if one is running.
+	 */
+	public function stopTransition():Void
+	{
+		if (transition == null) return;
+
+		var outgoing = transition;
+		transition = null;
+		outgoing.root.removeFromParent();
+		outgoing.__detachFromHost();
+		outgoing.destroy();
+	}
+
+	/**
+	 * Checks whether a state instance is currently attached to the stack.
+	 *
+	 * @param state State instance to look for.
+	 * @return `true` when the exact instance is present in the stack.
+	 */
+	public function containsState(state:GameState):Bool
+	{
+		return state != null && stateStack.indexOf(state) >= 0;
+	}
+
+	/**
+	 * Returns a snapshot copy of the current stack order.
+	 *
+	 * The bottom-most state is first and the top-most state is last.
+	 *
+	 * @return New array containing the current stack contents.
+	 */
+	public function getStates():Array<GameState>
+	{
+		return stateStack.copy();
+	}
+
+	/**
+	 * Resizes every attached state camera/layer set and the active transition.
+	 *
+	 * @param width New logical width in Graphaxe units.
+	 * @param height New logical height in Graphaxe units.
+	 */
+	public function resize(width:Float, height:Float):Void
+	{
+		for (state in stateStack)
+		{
+			if (state != null && !state.destroyed)
+			{
+				state.__syncCameraSize(width, height);
+				state.resize(width, height);
+				state.__applyContentCamera2D();
+			}
+		}
+
+		if (transition != null && !transition.destroyed)
+		{
+			transition.resize(width, height);
+		}
+	}
+
+	/**
+	 * Advances all states that are allowed to update this frame and then updates
+	 * the active transition overlay.
+	 *
+	 * @param delta Elapsed frame time in seconds.
+	 */
+	public function update(delta:Float):Void
+	{
+		if (updating) return;
+		updating = true;
+		syncActive3DCamera();
+
+		var lowestUpdatedIndex = getLowestUpdatedIndex();
+		for (index in lowestUpdatedIndex...stateStack.length)
+		{
+			var state = stateStack[index];
+			if (state != null && state.exists && state.active && !state.destroyed)
+			{
+				state.__applyContentCamera2D();
+				state.update(delta);
+				state.__applyContentCamera2D();
+			}
+		}
+
+		if (transition != null && transition.exists && transition.active && !transition.destroyed)
+		{
+			transition.update(delta);
+		}
+
+		updating = false;
+
+		if (transition != null && transition.finished)
+		{
+			stopTransition();
+		}
+
+		flushQueuedChanges();
+	}
+
+	/**
+	 * Removes managed listeners, stops transitions, clears states, and disposes the host.
+	 */
+	public override function dispose():Void
+	{
+		removeEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
+		removeEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
+		if (stage != null)
+		{
+			stage.removeEventListener(ResizeEvent.RESIZE, onStageResize);
+			removeEventListener(Event.ENTER_FRAME, onEnterFrame);
+		}
+		stopTransition();
+		clearStates();
+		flushQueuedChanges();
+		underlayRootValue = null;
+		overlayRootValue = null;
+		hudRootValue = null;
+		view3D = null;
+		super.dispose();
+	}
+
+	private function get_currentState():GameState
+	{
+		return stateStack.length > 0 ? stateStack[stateStack.length - 1] : null;
+	}
+
+	private function get_numStates():Int
+	{
+		return stateStack.length;
+	}
+
+	private function get_underlayRoot():Sprite
+	{
+		return underlayRootValue;
+	}
+
+	private function get_overlayRoot():Sprite
+	{
+		return overlayRootValue;
+	}
+
+	private function get_hudRoot():Sprite
+	{
+		return hudRootValue;
+	}
+
+	private function enqueueChange(change:GameStateHostChange):Void
+	{
+		queuedChanges.push(change);
+		if (!updating && !applyingChanges)
+		{
+			flushQueuedChanges();
+		}
+	}
+
+	private function flushQueuedChanges():Void
+	{
+		if (applyingChanges) return;
+		applyingChanges = true;
+
+		while (queuedChanges.length > 0)
+		{
+			var change = queuedChanges.shift();
+			switch (change.kind)
+			{
+				case SWITCH:
+					applySwitch(change.state);
+				case TRANSITION_TO:
+					applyTransitionTo(change.state, change.transition);
+				case PUSH:
+					applyPush(change.state);
+				case POP:
+					applyPop();
+				case CLEAR:
+					applyClear();
+			}
+		}
+
+		refreshStateVisibility();
+		syncActive3DCamera();
+		applyingChanges = false;
+	}
+
+	private function applySwitch(next:GameState):Void
+	{
+		if (next == null)
+		{
+			applyClear();
+			return;
+		}
+
+		if (currentState == next && stateStack.length == 1)
+		{
+			return;
+		}
+
+		stopTransition();
+
+		var previous = currentState;
+		applyClearInternal(next);
+		attachState(next);
+		next.enter(previous);
+	}
+
+	private function applyTransitionTo(next:GameState, transition:GameStateTransition):Void
+	{
+		var previous = currentState;
+
+		if (next != null)
+		{
+			if (!(currentState == next && stateStack.length == 1))
+			{
+				applyClearInternal(next);
+				attachState(next);
+				next.enter(previous);
+			}
+		}
+		else
+		{
+			applyClearInternal(null);
+		}
+
+		playTransitionInternal(transition, previous, next);
+	}
+
+	private function applyPush(next:GameState):Void
+	{
+		if (next == null) return;
+		if (containsState(next)) return;
+
+		var previous = currentState;
+		if (previous != null)
+		{
+			previous.pause(next);
+		}
+
+		attachState(next);
+		next.enter(previous);
+	}
+
+	private function applyPop():Void
+	{
+		if (stateStack.length == 0) return;
+
+		stopTransition();
+
+		var outgoing = currentState;
+		var next = stateStack.length > 1 ? stateStack[stateStack.length - 2] : null;
+		detachState(outgoing, next, true);
+		if (next != null)
+		{
+			next.resume(outgoing);
+		}
+	}
+
+	private function applyClear():Void
+	{
+		stopTransition();
+		applyClearInternal(null);
+	}
+
+	private function applyClearInternal(next:GameState):Void
+	{
+		while (stateStack.length > 0)
+		{
+			var outgoing = stateStack[stateStack.length - 1];
+			detachState(outgoing, next, outgoing != next);
+		}
+	}
+
+	private function attachState(state:GameState):Void
+	{
+		if (state == null) return;
+
+		state.__attachToHost(this);
+		state.__ensureCreated();
+		stateStack.push(state);
+		contentRoot.addChild(state.contentRoot);
+		attachOptionalLayerIfPresent(state, GameStateLayerType.UNDERLAY, state.__peekUnderlay());
+		attachOptionalLayerIfPresent(state, GameStateLayerType.OVERLAY, state.__peekOverlay());
+		attachOptionalLayerIfPresent(state, GameStateLayerType.HUD, state.__peekHud());
+		if (view3D != null)
+		{
+			var scene3D = state.__peekScene3D();
+			if (scene3D != null)
+			{
+				view3D.stage3D.addChild(scene3D);
+			}
+		}
+		if (stage != null)
+		{
+			state.__syncCameraSize(stage.stageWidth, stage.stageHeight);
+			state.resize(stage.stageWidth, stage.stageHeight);
+		}
+		state.__applyContentCamera2D();
+	}
+
+	private function detachState(state:GameState, next:GameState, allowDestroy:Bool):Void
+	{
+		if (state == null) return;
+
+		var index = stateStack.lastIndexOf(state);
+		if (index >= 0) stateStack.splice(index, 1);
+
+		state.exit(next);
+		state.contentRoot.removeFromParent();
+		var underlay = state.__peekUnderlay();
+		if (underlay != null) underlay.removeFromParent();
+		var overlay = state.__peekOverlay();
+		if (overlay != null) overlay.removeFromParent();
+		var hud = state.__peekHud();
+		if (hud != null) hud.removeFromParent();
+		var scene3D = state.__peekScene3D();
+		if (scene3D != null)
+		{
+			scene3D.removeFromParent();
+		}
+		state.__detachFromHost();
+
+		if (allowDestroy && state.destroyOnExit)
+		{
+			state.destroy();
+		}
+	}
+
+	private function playTransitionInternal(nextTransition:GameStateTransition, fromState:GameState, toState:GameState):Void
+	{
+		if (nextTransition == null || nextTransition.destroyed) return;
+
+		stopTransition();
+
+		transition = nextTransition;
+		transition.__attachToHost(this, fromState, toState);
+		transition.__ensureCreated();
+		transitionRoot.addChild(transition.root);
+		if (stage != null)
+		{
+			transition.resize(stage.stageWidth, stage.stageHeight);
+		}
+		transition.start(fromState, toState);
+	}
+
+	private function refreshStateVisibility():Void
+	{
+		var lowestVisibleIndex = getLowestVisibleIndex();
+		for (index in 0...stateStack.length)
+		{
+			var state = stateStack[index];
+			if (state != null)
+			{
+				var visible = index >= lowestVisibleIndex;
+				var underlay = state.__peekUnderlay();
+				var overlay = state.__peekOverlay();
+				var hud = state.__peekHud();
+				var scene3D = state.__peekScene3D();
+				if (underlay != null) underlay.visible = visible;
+				if (state.contentRoot != null) state.contentRoot.visible = visible;
+				if (overlay != null) overlay.visible = visible;
+				if (hud != null) hud.visible = visible;
+				if (scene3D != null) scene3D.visible = visible;
+			}
+		}
+		if (view3D != null) view3D.invalidateScene();
+	}
+
+	private function syncActive3DCamera():Void
+	{
+		if (view3D == null || view3D.camera == null) return;
+		var activeState = currentState;
+		if (activeState == null || activeState.camera3D == null) return;
+		view3D.camera.copyFrom(activeState.camera3D);
+		view3D.invalidateScene();
+	}
+
+	private function getLowestVisibleIndex():Int
+	{
+		if (stateStack.length == 0) return 0;
+
+		var lowestVisibleIndex = 0;
+		var index = stateStack.length - 1;
+		while (index >= 0)
+		{
+			lowestVisibleIndex = index;
+			if (stateStack[index].obscuresBelow)
+			{
+				break;
+			}
+			index--;
+		}
+		return lowestVisibleIndex;
+	}
+
+	private function getLowestUpdatedIndex():Int
+	{
+		if (stateStack.length == 0) return 0;
+
+		var lowestUpdatedIndex = 0;
+		var index = stateStack.length - 1;
+		while (index >= 0)
+		{
+			lowestUpdatedIndex = index;
+			if (stateStack[index].blocksBelowUpdate)
+			{
+				break;
+			}
+			index--;
+		}
+		return lowestUpdatedIndex;
+	}
+
+	private function onAddedToStage(_:Event):Void
+	{
+		if (autoUpdate) addEventListener(Event.ENTER_FRAME, onEnterFrame);
+		if (autoResize && stage != null) stage.addEventListener(ResizeEvent.RESIZE, onStageResize);
+		if (stage != null) resize(stage.stageWidth, stage.stageHeight);
+	}
+
+	private function onRemovedFromStage(_:Event):Void
+	{
+		removeEventListener(Event.ENTER_FRAME, onEnterFrame);
+		if (stage != null) stage.removeEventListener(ResizeEvent.RESIZE, onStageResize);
+	}
+
+	private function onEnterFrame(event:Event):Void
+	{
+		if (!autoUpdate) return;
+		var enterFrame:EnterFrameEvent = cast event;
+		update(enterFrame.passedTime);
+	}
+
+	private function onStageResize(event:ResizeEvent):Void
+	{
+		if (!autoResize || event == null) return;
+		resize(event.width, event.height);
+	}
+
+	@:allow(gxe.state.GameState)
+	private function __attachOptionalLayer(state:GameState, type:GameStateLayerType, layer:Sprite):Void
+	{
+		if (state == null || layer == null || !containsState(state)) return;
+		attachOptionalLayerIfPresent(state, type, layer);
+		refreshStateVisibility();
+	}
+
+	@:allow(gxe.state.GameState)
+	private function __attachScene3D(state:GameState, root:Sprite3D):Void
+	{
+		if (state == null || root == null || view3D == null || !containsState(state)) return;
+		if (root.parent != view3D.stage3D)
+		{
+			view3D.stage3D.addChild(root);
+		}
+		refreshStateVisibility();
+		syncActive3DCamera();
+	}
+
+	private function attachOptionalLayerIfPresent(state:GameState, type:GameStateLayerType, layer:Sprite):Void
+	{
+		if (state == null || layer == null) return;
+
+		var root = switch (GameStateLayerType.resolve(type))
+		{
+			case GameStateLayerType.UNDERLAY: ensureUnderlayRoot();
+			case GameStateLayerType.CONTENT: contentRoot;
+			case GameStateLayerType.OVERLAY: ensureOverlayRoot();
+			case GameStateLayerType.HUD: ensureHudRoot();
+			default: null;
+		}
+
+		if (root != null && layer.parent != root)
+		{
+			root.addChild(layer);
+		}
+	}
+
+	private function ensureUnderlayRoot():Sprite
+	{
+		if (underlayRootValue == null)
+		{
+			underlayRootValue = new Sprite();
+			underlayRootValue.name = "gameStateHostUnderlayRoot";
+			addChildAt(underlayRootValue, getChildIndex(contentRoot));
+		}
+		return underlayRootValue;
+	}
+
+	private function ensureOverlayRoot():Sprite
+	{
+		if (overlayRootValue == null)
+		{
+			overlayRootValue = new Sprite();
+			overlayRootValue.name = "gameStateHostOverlayRoot";
+			addChildAt(overlayRootValue, getOverlayInsertIndex());
+		}
+		return overlayRootValue;
+	}
+
+	private function ensureHudRoot():Sprite
+	{
+		if (hudRootValue == null)
+		{
+			hudRootValue = new Sprite();
+			hudRootValue.name = "gameStateHostHudRoot";
+			addChildAt(hudRootValue, getChildIndex(transitionRoot));
+		}
+		return hudRootValue;
+	}
+
+	private inline function getView3DInsertIndex():Int
+	{
+		return getChildIndex(contentRoot) + 1;
+	}
+
+	private inline function getOverlayInsertIndex():Int
+	{
+		return view3D != null && view3D.parent == this ? getChildIndex(view3D) + 1 : getChildIndex(contentRoot) + 1;
+	}
+}
+
+private enum GameStateHostChangeKind
+{
+	SWITCH;
+	TRANSITION_TO;
+	PUSH;
+	POP;
+	CLEAR;
+}
+
+private class GameStateHostChange
+{
+	public var kind(default, null):GameStateHostChangeKind;
+	public var state(default, null):GameState;
+	public var transition(default, null):GameStateTransition;
+
+	public function new(kind:GameStateHostChangeKind, state:GameState, ?transition:GameStateTransition)
+	{
+		this.kind = kind;
+		this.state = state;
+		this.transition = transition;
+	}
+}
