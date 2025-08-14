@@ -1,0 +1,185 @@
+package gxe.physics.two;
+
+import gx.events.EventEmitter;
+import gx.events.Signal1;
+import gx.math.Point;
+import gxe.physics.two._internal.IPhysicsWorld2DBackend;
+import gxe.physics.two._internal.PhysicsBackends2D;
+
+/**
+ * Shared 2D physics world with thin backend selection.
+ */
+class World2D
+{
+	public static inline final BEGIN_CONTACT:Signal1<Contact2D> = "gxe.physics.two.beginContact";
+	public static inline final END_CONTACT:Signal1<Contact2D> = "gxe.physics.two.endContact";
+
+	public var destroyed(default, null):Bool = false;
+	public var options(default, null):WorldOptions2D;
+	public var gravity(default, null):Point;
+	public var backendKind(default, null):PhysicsBackendKind2D;
+	public var capabilities(default, null):PhysicsCapabilities2D;
+	public var bodies(default, null):Array<Body2D>;
+	public var events(default, null):EventEmitter;
+
+	@:dox(hide) public var backend(default, null):IPhysicsWorld2DBackend;
+
+	private var appliedGravity(default, null):Point;
+
+	public function new(?options:WorldOptions2D)
+	{
+		this.options = options != null ? options.clone() : new WorldOptions2D();
+		gravity = this.options.gravity.clone();
+		appliedGravity = gravity.clone();
+		bodies = [];
+		events = new EventEmitter();
+
+		var backendFactory = PhysicsBackends2D.select(this.options.backend);
+		backendKind = backendFactory.kind;
+		capabilities = backendFactory.capabilities.clone();
+		backend = backendFactory.createWorld(this, this.options);
+	}
+
+	public function destroy():Void
+	{
+		if (destroyed) return;
+		destroyed = true;
+
+		var copy = bodies.copy();
+		bodies.resize(0);
+		for (body in copy)
+		{
+			if (body != null)
+			{
+				body.detachFromWorld();
+				body.destroy();
+			}
+		}
+
+		if (backend != null)
+		{
+			backend.destroy();
+			backend = null;
+		}
+
+		events.removeAllListeners();
+	}
+
+	public function setGravity(x:Float, y:Float):World2D
+	{
+		gravity.setTo(x, y);
+		return this;
+	}
+
+	public function createBody(type:BodyType2D = BodyType2D.DYNAMIC):Body2D
+	{
+		return addBody(new Body2D(type));
+	}
+
+	public function addBody(body:Body2D):Body2D
+	{
+		if (body == null || destroyed || body.destroyed) return null;
+		if (body.world == this) return body;
+		if (body.world != null) body.world.removeBody(body);
+
+		body.attachToWorld(this);
+		bodies.push(body);
+		backend.createBody(body);
+		for (shape in body.shapes)
+		{
+			if (shape != null && !shape.destroyed) backend.createShape(body, shape);
+		}
+		return body;
+	}
+
+	public function removeBody(body:Body2D, destroyBody:Bool = false):Body2D
+	{
+		if (body == null || body.world != this) return body;
+
+		if (body.backendHandle != null) backend.destroyBody(body);
+
+		var index = bodies.indexOf(body);
+		if (index != -1) bodies.splice(index, 1);
+		body.detachFromWorld();
+
+		if (destroyBody) body.destroy();
+		return body;
+	}
+
+	public function clearBodies(destroyBodies:Bool = false):Void
+	{
+		var copy = bodies.copy();
+		for (body in copy)
+		{
+			removeBody(body, destroyBodies);
+		}
+	}
+
+	public function step(delta:Float):Void
+	{
+		if (destroyed || delta <= 0.0) return;
+		syncGravity();
+		backend.step(delta);
+	}
+
+	public inline function update(delta:Float):Void
+	{
+		step(delta);
+	}
+
+	public function isSupported(feature:PhysicsFeature2D):Bool
+	{
+		return capabilities.supports(feature);
+	}
+
+	public function pickBodyAt(x:Float, y:Float):Body2D
+	{
+		return backend.pickBodyAt(x, y);
+	}
+
+	public function pickShapeAt(x:Float, y:Float):Shape2D
+	{
+		return backend.pickShapeAt(x, y);
+	}
+
+	public function queryAABB(x:Float, y:Float, width:Float, height:Float, ?out:Array<Shape2D>):Array<Shape2D>
+	{
+		return backend.queryAABB(x, y, width, height, out);
+	}
+
+	public function raycastClosest(x1:Float, y1:Float, x2:Float, y2:Float, ?out:RaycastHit2D):RaycastHit2D
+	{
+		return backend.raycastClosest(x1, y1, x2, y2, out);
+	}
+
+	public inline function onBeginContact(listener:Contact2D->Void):World2D
+	{
+		events.on(BEGIN_CONTACT, listener);
+		return this;
+	}
+
+	public inline function onEndContact(listener:Contact2D->Void):World2D
+	{
+		events.on(END_CONTACT, listener);
+		return this;
+	}
+
+	@:dox(hide)
+	public inline function emitBeginContact(contact:Contact2D):Void
+	{
+		events.emit(BEGIN_CONTACT, contact);
+	}
+
+	@:dox(hide)
+	public inline function emitEndContact(contact:Contact2D):Void
+	{
+		events.emit(END_CONTACT, contact);
+	}
+
+	private function syncGravity():Void
+	{
+		if (appliedGravity.x == gravity.x && appliedGravity.y == gravity.y) return;
+		appliedGravity.copyFrom(gravity);
+		backend.setGravity(gravity.x, gravity.y);
+	}
+}
