@@ -1,0 +1,8 @@
+Official Box2D upstream pin for graphaxe-engine native backend.
+
+Repository: https://github.com/erincatto/box2d
+Tag: v3.1.1
+Commit: 8c661469c9507d3ad6fbd2fea3f1aa71669c2fe3
+
+This vendored copy is intentionally used as a source dependency only.
+Sample-app dependencies such as GLFW, imgui, enkiTS, benchmarks, and tests are not part of graphaxe-engine's native build.

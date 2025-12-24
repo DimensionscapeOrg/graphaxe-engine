@@ -1,0 +1,48 @@
+<xml>
+  <files id="haxe">
+    <compilerflag value="-I${this_dir}" />
+    <compilerflag value="-I${this_dir}/../lib/box2d/upstream/include" />
+    <compilerflag value="-I${this_dir}/../lib/box2d/upstream/src" />
+    <compilerflag value="-I${this_dir}/../../src" />
+    <compilerflag value="/std:c11" if="windows" />
+    <compilerflag value="/D_Static_assert=static_assert" if="windows" />
+
+    <file name="${this_dir}/../../src/gxe/physics/two/backends/box2dnative/_internal/NativeBox2D.cpp" />
+
+    <file name="${this_dir}/../lib/box2d/upstream/src/aabb.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/arena_allocator.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/array.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/bitset.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/body.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/broad_phase.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/constraint_graph.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/contact.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/contact_solver.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/core.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/distance.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/distance_joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/dynamic_tree.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/geometry.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/hull.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/id_pool.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/island.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/manifold.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/math_functions.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/motor_joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/mouse_joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/mover.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/prismatic_joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/revolute_joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/sensor.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/shape.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/solver.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/solver_set.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/table.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/timer.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/types.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/weld_joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/wheel_joint.c" />
+    <file name="${this_dir}/../lib/box2d/upstream/src/world.c" />
+  </files>
+</xml>
