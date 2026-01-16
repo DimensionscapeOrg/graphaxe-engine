@@ -1,0 +1,5 @@
+.graphaxe/
+bin/
+graphaxe-build/
+.graphaxe-project.xml
+project.xml
