@@ -1,0 +1,75 @@
+package gxe.assets;
+
+import gx.runtime.GraphaxeRuntime;
+import gxe.assets._internal.ResidencyCoordinator;
+
+/** Engine-owned facade; normal rendering discovers resources regardless of loader.
+ * Opt out with enabled=false, or texture.data.automaticBatching=false for a shared payload.
+ */
+@:access(gx.runtime.GraphaxeRuntime)
+class AssetResidency {
+	public var enabled(get, set):Bool;
+	public var options(get, never):AssetResidencyOptions;
+	public var stats(get, never):AssetResidencyStats;
+	/** Runtime-shared scheduling mode. Changes take effect at the next safe render boundary.
+	 * Immediate may hitch; eligibility, memory targets and atomic publication still apply.
+	 */
+	public var promotionMode(get,set):AssetPromotionMode;
+	private function get_promotionMode():AssetPromotionMode return options.promotionMode;
+	private function set_promotionMode(value:AssetPromotionMode):AssetPromotionMode {
+		if(value!=AssetPromotionMode.Paced && value!=AssetPromotionMode.Immediate)
+			throw new gx.errors.ArgumentError("Invalid asset promotion mode.");
+		return options.promotionMode=value;
+	}
+	/** Host-supplied managed backing target; null clears pressure, zero requests full release.
+	 * Shared per runtime. Not a total-memory/VRAM limit; never disposes original textures.
+	 */
+	public var memoryPressureBytes(get,set):Null<Int>;
+	private var localPressure:Null<Int>=null;
+	private function get_memoryPressureBytes():Null<Int> return coordinator!=null ? coordinator.memoryPressureBytes : localPressure;
+	private function set_memoryPressureBytes(value:Null<Int>):Null<Int> {
+		if(value!=null && value<0)throw new gx.errors.ArgumentError("Memory pressure target must be non-negative.");
+		localPressure=value;if(coordinator!=null)coordinator.memoryPressureBytes=value;return value;
+	}
+	private var active:Bool = true;
+	private var runtime:GraphaxeRuntime;
+	private var coordinator:ResidencyCoordinator;
+	private var localOptions = new AssetResidencyOptions();
+	private var emptyStats = new AssetResidencyStats();
+	public function new() {}
+	private function get_enabled():Bool return active;
+	private function set_enabled(value:Bool):Bool {
+		if (active == value) return value;
+		active = value; bind(); return value;
+	}
+	private function get_options():AssetResidencyOptions return coordinator != null ? coordinator.options : localOptions;
+	private function get_stats():AssetResidencyStats return coordinator != null ? coordinator.stats : emptyStats;
+	/** Explicit resource scan for diagnostics, not intended as a per-frame HUD getter.
+	 * This context's raw allocations are available even when automatic promotion is disabled.
+	 */
+	public function inspectMemory():AssetResidencyMemoryStats {
+		var context=runtime!=null ? runtime.context : null;
+		return coordinator!=null ? coordinator.inspectMemory(context) : new gxe.assets._internal.ResidencyMemoryCollector(context).result;
+	}
+	@:allow(gxe.game.Engine)
+	@:allow(gxe.game.GameApplication)
+	private function attach(runtime:GraphaxeRuntime):Void {
+		if (this.runtime == runtime) return;
+		detach(); this.runtime = runtime; bind();
+	}
+	@:allow(gxe.game.Engine)
+	@:allow(gxe.game.GameApplication)
+	private function detach():Void {
+		if (coordinator != null) { localOptions = coordinator.options; ResidencyCoordinator.release(coordinator); coordinator = null; }
+		runtime = null;
+	}
+	private function bind():Void {
+		if (coordinator != null && (!active || runtime == null)) {
+			localOptions = coordinator.options; ResidencyCoordinator.release(coordinator); coordinator = null;
+		}
+		if (coordinator == null && active && runtime != null) {
+			coordinator = ResidencyCoordinator.acquire(runtime, localOptions);
+			if(localPressure!=null)coordinator.memoryPressureBytes=localPressure;
+		}
+	}
+}
