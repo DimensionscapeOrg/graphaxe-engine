@@ -30,6 +30,7 @@ class ModelInstancing3DGpuOracle {
 		var renderer=new CountedModelRenderer(),root=new Sprite(),view=new View3D(96,96,renderer);
 		var target=runtime.createRenderTexture(96,96,true,false,1),sources:Array<Texture>=[],backings:Array<Texture>=[],placements:Array<TexturePlacement>=[];
 		var family:TextureArrayFamily=null,meshes:Array<Mesh3D>=[],template:Image3D=null;
+		var manager:ManualModelCoordinator=null;
 		root.addChild(view);root.addChild(new gx.display.Quad(6,6,0x55BB88));runtime.stage.addChild(root);
 		function draw():BitmapData {
 			view.invalidate();runtime.renderToTexture(target,root,new Matrix(),1,true,0x152030,1);
@@ -76,6 +77,55 @@ class ModelInstancing3DGpuOracle {
 			var warm=draw();warm.dispose();compare("Shared original geometry and texture",1,4*144);
 			@:privateAccess renderer.canInstance=false;compare("Unavailable instancing transport fallback",4,0);@:privateAccess renderer.canInstance=true;
 			for(i in 0...4)meshes[i].texture=sources[i];compare("Distinct original texture boundary",4,0);
+			for(barrier in ["disabled","unsupported","transparent","repeat","lighting","opt-out"]) {
+				var options=new gxe.assets.AssetResidencyOptions();options.minimumAgeSeconds=0;options.minimumUsedFrames=1;
+				options.maintenanceMilliseconds=100;options.promotionMode=Immediate;
+				manager=new ManualModelCoordinator(options);runtime.painter.textureUsageObserver=manager;
+				if(barrier=="disabled")renderer.modelBatchingEnabled=false;
+				if(barrier=="unsupported")@:privateAccess renderer.canInstance=false;
+				for(i in 0...4) {
+					if(barrier=="transparent")meshes[i].alpha=.6;
+					if(barrier=="repeat")meshes[i].textureRepeat=true;
+					if(barrier=="lighting")meshes[i].receivesLight=i%2==0;
+					if(barrier=="opt-out")sources[i].data.automaticBatching=false;
+				}
+				for(frame in 0...6) {
+					manager.advance(frame*.1,true,4096,cast runtime.context,cast runtime.context,cast runtime.context);
+					var image=draw();image.dispose();
+				}
+				check(manager.stats.promoted==0 && renderer.counters.draws==4,"No promotion across "+barrier+" barrier");
+				cases.push({label:"Model evidence "+barrier+" barrier",draws:renderer.counters.draws,promoted:manager.stats.promoted});
+				runtime.painter.textureUsageObserver=null;manager.finish();manager=null;
+				renderer.modelBatchingEnabled=true;@:privateAccess renderer.canInstance=true;
+				for(i in 0...4){meshes[i].alpha=1;meshes[i].textureRepeat=false;meshes[i].receivesLight=true;sources[i].data.automaticBatching=true;}
+			}
+			// Real renderer observations drive the normal evidence gate and publication.
+			// Use actual native preparation, without manufacturing 2D sampler pressure.
+			for(arrays in [false,true]) {
+				var options=new gxe.assets.AssetResidencyOptions();
+				options.minimumAgeSeconds=0;options.minimumUsedFrames=1;options.maintenanceMilliseconds=100;
+				options.promotionMode=Immediate;
+				manager=new ManualModelCoordinator(options);runtime.painter.textureUsageObserver=manager;
+				renderer.textureArraysEnabled=arrays;
+				var before=draw(),beforeDraws=renderer.counters.draws;
+				for(frame in 0...12) {
+					manager.advance(frame*.1,arrays,4096,cast runtime.context,cast runtime.context,cast runtime.context);
+					var warm=draw();warm.dispose();
+				}
+				var after=draw(),afterDraws=renderer.counters.draws;
+				check(options.requireBatchBenefitEvidence && manager.stats.promoted==4,"Model-only evidence promotes four sources");
+				check(beforeDraws==4 && afterDraws==1,"Automatic "+(arrays ? "array" : "tree")+" promotion changes actual model calls 4->1");
+				check(manager.stats.lastEstimatedSavedDraws==beforeDraws-afterDraws,"Model promotion prediction equals actual saving");
+				check(manager.stats.texturePressureEvents==0,"Model promotion requires no fictitious 2D pressure");
+				for(y in 0...96)for(x in 0...96) {
+					var a=before.getPixel32(x,y),b=after.getPixel32(x,y),equal=true;
+					for(shift in [0,8,16,24])if(Math.abs(((a>>>shift)&255)-((b>>>shift)&255))>1)equal=false;
+					check(equal,"Automatically promoted model preserves original pixels");
+				}
+				cases.push({label:"Automatic model "+(arrays ? "array" : "tree")+" promotion",before:beforeDraws,draws:afterDraws,predicted:manager.stats.lastEstimatedSavedDraws});
+				before.dispose();after.dispose();runtime.painter.textureUsageObserver=null;manager.finish();manager=null;
+			}
+			renderer.textureArraysEnabled=true;
 			family=new TextureArrayFamily("instanced-model-oracle");
 			for(i in 0...4) {
 				family.addTexture(backings[i]);var placement=new TexturePlacement(sources[i].data,backings[i],new Rectangle(4,3,8,8));
@@ -113,10 +163,18 @@ class ModelInstancing3DGpuOracle {
 			}
 			compare("Packed 2D regions share one indexed draw",1,4*144);
 		} catch(error:Dynamic)errors.push(Std.string(error));
-		runtime.painter.textureUsageObserver=previous;root.removeFromParent(true);if(template!=null)template.dispose();
+		runtime.painter.textureUsageObserver=previous;if(manager!=null)manager.finish();root.removeFromParent(true);if(template!=null)template.dispose();
 		for(p in placements)p.retire();if(family!=null)family.dispose();for(texture in backings)texture.dispose();for(texture in sources)texture.dispose();
 		target.dispose();runtime.invalidateRenderStateCache();return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
 	}
+}
+
+/** The oracle advances maintenance explicitly; nested capture boundaries aren't frames. */
+@:access(gxe.assets._internal.ResidencyCoordinator)
+private class ManualModelCoordinator extends gxe.assets._internal.ResidencyCoordinator {
+	public function new(options:gxe.assets.AssetResidencyOptions)super(options);
+	override public function beforeRender(context:gx.rendering.RenderContext):Void {}
+	public function finish():Void close();
 }
 
 /** Test-only collector: explicit capture work must not contaminate live-frame stats. */

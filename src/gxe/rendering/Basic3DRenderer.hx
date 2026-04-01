@@ -59,6 +59,9 @@ class Basic3DRenderer implements IView3DRenderer
 	public var modelBatchingEnabled:Bool=true;
 	private static inline var INSTANCE_FLOATS:Int=36;
 	private static inline var MAX_INSTANCE_RUN:Int=256;
+	private static var nextEvidenceId:Int=0;
+	private var evidenceDomain:String="renderer-"+(nextEvidenceId++);
+	private var evidenceTextures:Array<Texture>=[];
 	private var instanceBuffer:GLBuffer;
 	private var instanceData=new Float32Array(0);
 	private var instancing:gx.rendering.IGLInstancingContext;
@@ -220,6 +223,10 @@ class Basic3DRenderer implements IView3DRenderer
 			instancing=nextInstancing;
 			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
 		}
+		var usage=context.runtime!=null ? context.runtime.painter.textureUsageObserver : null;
+		var observer:IModelTextureUsageObserver=Std.isOfType(usage,IModelTextureUsageObserver) ? cast usage : null;
+		var evidenceArrays=textureArraysEnabled && context.runtime!=null && context.runtime.supportsTextureArrays();
+		if(observer!=null)observer.beginModelEvidence(evidenceDomain,modelBatchingEnabled && canInstance,evidenceArrays,MAX_INSTANCE_RUN);
 		if(!modelBatchingEnabled || !canInstance) {
 			for(item in opaqueItems)drawItem(item,context,view,cameraWorld,cameraView,projection,lighting);return;
 		}
@@ -237,12 +244,37 @@ class Basic3DRenderer implements IView3DRenderer
 		// Observers normally cannot mutate resources. Still reject invalidated earlier
 		// bindings if a later callback changes a source during this preparation pass.
 		for(item in opaqueItems)if(item.binding!=null && !bindingCurrent(item))item.binding=null;
+		if(observer!=null)observeModelRuns(observer,evidenceArrays);
 		var start=0;
 		while(start<opaqueItems.length) {
 			var end=start+1,first=opaqueItems[start];
 			while(end<opaqueItems.length && end-start<MAX_INSTANCE_RUN && compatibleInstances(first,opaqueItems[end]))end++;
 			if(end-start>1)drawItemGpu(first,context,cameraView,projection,lighting,start,end);
 			else drawItem(first,context,view,cameraWorld,cameraView,projection,lighting);
+			start=end;
+		}
+	}
+
+	private function observeModelRuns(observer:IModelTextureUsageObserver,arrays:Bool):Void {
+		var start=0;
+		while(start<opaqueItems.length) {
+			var first=opaqueItems[start],end=start+1;
+			// Only the renderer can establish geometry, lighting, material and order compatibility.
+			while(first.binding!=null && end<opaqueItems.length && opaqueItems[end].binding!=null
+				&& compatibleGeometry(first,opaqueItems[end]))end++;
+			var sampler=first.mesh.material!=null ? first.mesh.material.samplerState : null;
+			if(end-start>1 && end-start<=observer.getModelEvidenceLimit() && (sampler==null || !sampler.repeat)) {
+				evidenceTextures.resize(0);var draws=0,run=0,previous:View3DRenderItem=null,valid=true;
+				for(index in start...end) {
+					var item=opaqueItems[index];
+					if(item.binding.source==null){valid=false;break;}
+					evidenceTextures.push(item.binding.source);
+					if(run==0 || run>=MAX_INSTANCE_RUN || !compatibleInstances(previous,item)){draws++;run=0;}
+					run++;previous=item;
+				}
+				if(valid)observer.observeModelTextureRun(evidenceDomain,evidenceTextures,draws,arrays,MAX_INSTANCE_RUN);
+				evidenceTextures.resize(0);
+			}
 			start=end;
 		}
 	}

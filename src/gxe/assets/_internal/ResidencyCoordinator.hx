@@ -26,7 +26,7 @@ import gx.utils.TimeTools;
 
 /** Runtime-scoped policy; textures stay caller-owned. Never mutates resources during observation. */
 @:dox(hide)
-class ResidencyCoordinator implements ITextureUsageObserver implements ITextureBatchCapabilityObserver implements ITextureBindingObserver implements gx.runtime.IRuntimeWorkObserver {
+class ResidencyCoordinator implements ITextureUsageObserver implements ITextureBatchCapabilityObserver implements ITextureBindingObserver implements gx.runtime.IRuntimeWorkObserver implements gxe.rendering.IModelTextureUsageObserver {
 	private static var runtimes:ObjectMap<GraphaxeRuntime, ResidencyCoordinator> = new ObjectMap();
 	private static var nextId:Int = 0;
 	public var options(default, null):gxe.assets.AssetResidencyOptions;
@@ -37,6 +37,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var previousCapabilities:ITextureBatchCapabilityObserver;
 	private var previousBindings:ITextureBindingObserver;
 	private var previousWork:gx.runtime.IRuntimeWorkObserver;
+	private var previousModels:gxe.rendering.IModelTextureUsageObserver;
 	private var frameBudget=new ResidencyFrameBudget();
 	private var renderStart:Float=0;
 	private var updateWork:Float=0;
@@ -110,6 +111,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			result.previousPressure=Std.isOfType(result.previous,ITextureBatchPressureObserver) ? cast result.previous : null;
 			result.previousCapabilities=Std.isOfType(result.previous,ITextureBatchCapabilityObserver) ? cast result.previous : null;
 			result.previousBindings=Std.isOfType(result.previous,ITextureBindingObserver) ? cast result.previous : null;
+			result.previousModels=Std.isOfType(result.previous,gxe.rendering.IModelTextureUsageObserver) ? cast result.previous : null;
 			result.previousWork=runtime.workObserver;runtime.workObserver=result;
 			runtime.painter.textureUsageObserver = result; runtimes.set(runtime, result);
 		}
@@ -193,6 +195,29 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	public function getTextureEvidenceLimit():Int {
 		var limit = Std.int(Math.min(options.maxScanPerFrame,options.maxBenefitEntries));
 		return previousPressure != null ? Std.int(Math.min(limit,previousPressure.getTextureEvidenceLimit())) : limit;
+	}
+	public function getModelEvidenceLimit():Int {
+		var limit=Std.int(Math.min(options.maxScanPerFrame-evidenceScans,options.maxBenefitEntries));
+		return previousModels!=null ? Std.int(Math.min(limit,previousModels.getModelEvidenceLimit())) : limit;
+	}
+	public function beginModelEvidence(domain:String,enabled:Bool,arrays:Bool,maxInstances:Int):Void {
+		if(previousModels!=null)previousModels.beginModelEvidence(domain,enabled,arrays,maxInstances);
+		costModel.beginInstances(domain,enabled,arrays,maxInstances);
+		stats.benefitWindows=costModel.windows;stats.benefitEntries=costModel.entries;
+	}
+	public function observeModelTextureRun(domain:String,textures:Array<Texture>,draws:Int,arrays:Bool,maxInstances:Int):Void {
+		if(previousModels!=null)previousModels.observeModelTextureRun(domain,textures,draws,arrays,maxInstances);
+		if(textures==null || textures.length>getModelEvidenceLimit()){stats.evidenceRejected++;return;}
+		evidenceScans+=textures.length;
+		var sources:Array<TextureData>=[],key=new StringBuf();
+		for(index in 0...textures.length) {
+			var data=textures[index]!=null ? textures[index].data : null;
+			if(data==null || data.disposed){stats.evidenceRejected++;return;}
+			var record=byData.get(data);sources.push(data);key.add(":");
+			key.add(record!=null ? Std.string(record.resourceId) : "context-"+index);
+		}
+		if(!costModel.observeInstances(domain,key.toString(),sources,draws,arrays,maxInstances))stats.evidenceRejected++;
+		stats.benefitWindows=costModel.windows;stats.benefitEntries=costModel.entries;
 	}
 	public function textureCapacityReached(textures:Array<Texture>,capacity:Int,breaks:Int):Void {
 		if (previousPressure != null) previousPressure.textureCapacityReached(textures,capacity,breaks);

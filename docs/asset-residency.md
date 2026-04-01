@@ -68,10 +68,21 @@ unavailable transport retain separate draws. `modelBatchingEnabled` and
 reset and instance-only attributes disabled before returning to GX. Mesh/triangle
 counters account for all instances, not only API calls.
 
-Current 2D cost evidence must not be manufactured from arbitrary separate 3D
-draws. Representation-aware 3D admission, shader warmup, complete 3D resource
-disposal/recovery and broader driver budgeting remain separate work. New shader
-variants compile at first use and can hitch. Vulkan is not covered by this GL path.
+The renderer optionally reports bounded ordered runs through
+`IModelTextureUsageObserver`. Model evidence uses one backing per instance run,
+not the 2D sampler-slot model; array layers do not consume separate draws. The
+shared cost model checks observed submissions against that representation before
+admitting a promotion, including the 256-instance limit and unchanged contextual
+sources. Nonadjacent runs cannot merge through barriers. Partial replacements that
+worsen any witnessed run veto the proposal. Repeating samplers, unsupported paths
+and disabled instancing produce no speculative model benefit. Renderer capability
+changes retire that renderer's evidence without replacing the active 2D signature.
+Both evidence types share history limits, scan budgets, confirmation, expiry and
+the existing paced preparation/publication scheduler.
+
+Shader warmup, complete 3D resource disposal/recovery and broader driver budgeting
+remain separate work. New shader variants compile at first use and can hitch.
+Vulkan is not covered by this GL path.
 
 ## Tests
 

@@ -28,13 +28,31 @@ class ResidencyCostModel {
 			setContext(capabilities.contextKey);
 			key += ":" + capabilities.key;
 		}
-		if (sources.length < 2 || sources.length > options.maxBenefitEntries || capacity < 1 || breaks < 1) return false;
+		return store(key,sources,capacity,breaks,capabilities,0,null);
+	}
+	/** Separate ordered instance model; never replaces the active 2D context signature. */
+	public function observeInstances(domain:String,key:String,sources:Array<TextureData>,draws:Int,arrays:Bool,maxInstances:Int):Bool {
+		if(domain==null || sources==null || maxInstances<1 || draws<1)return false;
+		var caps=new TextureBatchCapabilities(1,arrays ? 1 : 0,true,"models");
+		return store("models:"+domain+":"+key+":"+caps.key+":"+maxInstances,sources,1,draws-1,caps,maxInstances,domain);
+	}
+	public function beginInstances(domain:String,enabled:Bool,arrays:Bool,maxInstances:Int):Void {
+		if(domain==null)return;
+		var index=samples.length;
+		while(index>0) {
+			var sample=samples[--index];
+			if(sample.domain==domain && (!enabled || sample.instanceLimit!=maxInstances
+				|| (sample.capabilities.arraySlots>0)!=arrays))remove(sample);
+		}
+	}
+	private function store(key:String,sources:Array<TextureData>,capacity:Int,breaks:Int,capabilities:TextureBatchCapabilities,instanceLimit:Int,domain:String):Bool {
+		if (sources.length < 2 || sources.length > options.maxBenefitEntries || capacity < 1 || breaks < (instanceLimit>0 ? 0 : 1)) return false;
 		var sample = keys.get(key);
-		if (sample != null && (!valid(sample) || !matchesSources(sample,sources))) { remove(sample); sample = null; }
+		if (sample != null && (!valid(sample) || !matchesSources(sample,sources) || sample.breaks!=breaks || sample.capacity!=capacity)) { remove(sample); sample = null; }
 		if (sample == null) {
-			sample = new BenefitWindow(key,sources,capacity,breaks,frame,time,capabilities);
-			// Only trust windows whose simple slot model agrees with the observed capacity breaks.
-			// Unknown mixed modes/selector constraints are deferred, never assumed cheap.
+			sample = new BenefitWindow(key,sources,capacity,breaks,frame,time,capabilities,instanceLimit,domain);
+			// Only trust windows whose representation model explains observed submissions.
+			// Unknown modes/selector constraints are deferred, never assumed cheap.
 			if (simulate(sample,null,false) != breaks+1) return false;
 			while (samples.length >= options.maxBenefitWindows || entries+sources.length > options.maxBenefitEntries) remove(samples[0]);
 			keys.set(key,sample); samples.push(sample); windows++; entries += sources.length;
@@ -96,7 +114,7 @@ class ResidencyCostModel {
 			if (data.disposed || data.automaticBatching != entry.automatic || data.contentRevision != entry.revision
 				|| data.width != entry.width || data.height != entry.height || data.premultipliedAlpha != entry.pma
 				|| data.arrayFamily != entry.family || data.arrayFamilyLayer != entry.layer || data.allowFamilyPlacement != entry.consent
-				|| unit(data,sample.capabilities) != entry.unit) return false;
+				|| unit(data,sample.capabilities,sample.instanceLimit>0) != entry.unit) return false;
 		}
 		return true;
 	}
@@ -105,16 +123,18 @@ class ResidencyCostModel {
 		for(i in 0...sources.length)if(sample.sequence[i].data!=sources[i])return false;
 		return true;
 	}
-	private static function unit(data:TextureData, ?capabilities:TextureBatchCapabilities):Dynamic {
-		var backing = backingData(data,capabilities);
+	private static function unit(data:TextureData, ?capabilities:TextureBatchCapabilities,external:Bool=false):Dynamic {
+		var backing = backingData(data,capabilities,external);
 		return backing.arrayFamily != null && (capabilities == null || capabilities.arraySlots > 0) ? cast backing.arrayFamily : cast backing;
 	}
-	private static function backingData(data:TextureData, ?capabilities:TextureBatchCapabilities):TextureData {
+	private static function backingData(data:TextureData, ?capabilities:TextureBatchCapabilities,external:Bool=false):TextureData {
 		var placement = data.placement;
 		return placement != null && placement.valid && (capabilities == null || capabilities.allowsRegions || placement.identityUV)
+			&& (!external || capabilities.arraySlots>0 || placement.backing.data.arrayFamily==null)
 			? placement.backing.data : data;
 	}
 	private static function simulate(sample:BenefitWindow, selected:ObjectMap<TextureData,Bool>, array:Bool):Int {
+		if(sample.instanceLimit>0)return simulateInstances(sample,selected,array);
 		var slots = new ObjectMap<Dynamic,Bool>(), count = 0, batches = 0, previousKind = -1;
 		var replacement = {};
 		for (entry in sample.sequence) {
@@ -133,6 +153,18 @@ class ResidencyCostModel {
 		}
 		return batches;
 	}
+	private static function simulateInstances(sample:BenefitWindow,selected:ObjectMap<TextureData,Bool>,array:Bool):Int {
+		var replacement={},previous:Dynamic=null,previousKind=-1,count=0,draws=0;
+		for(entry in sample.sequence) {
+			var replaces=selected!=null && selected.exists(entry.data) && (!array || sample.capabilities.arraySlots>0);
+			var identity:Dynamic=replaces ? replacement : entry.unit,kind=replaces ? (array ? 1 : 0) : entry.kind;
+			if(count==0 || identity!=previous || kind!=previousKind || count>=sample.instanceLimit) {
+				draws++;count=0;previous=identity;previousKind=kind;
+			}
+			count++;
+		}
+		return draws;
+	}
 	private function remove(sample:BenefitWindow):Void {
 		samples.remove(sample); keys.remove(sample.key); windows--; entries -= sample.sequence.length;
 		for (entry in sample.sequence) {
@@ -149,15 +181,18 @@ private class BenefitWindow {
 	public var sequence:Array<BenefitEntry>;
 	public var capacity:Int;
 	public var capabilities:TextureBatchCapabilities;
+	public var instanceLimit:Int;
+	public var domain:String;
 	public var breaks:Int;
 	public var firstFrame:Int;
 	public var lastFrame:Int;
 	public var usedFrames:Int = 1;
 	public var lastTime:Float;
-	public function new(key:String, sources:Array<TextureData>, capacity:Int, breaks:Int, frame:Int, time:Float, capabilities:TextureBatchCapabilities) {
+	public function new(key:String, sources:Array<TextureData>, capacity:Int, breaks:Int, frame:Int, time:Float, capabilities:TextureBatchCapabilities,instanceLimit:Int,domain:String) {
 		this.key = key; this.capacity = capacity; this.breaks = breaks; this.capabilities = capabilities;
+		this.instanceLimit=instanceLimit;this.domain=domain;
 		firstFrame = lastFrame = frame; lastTime = time;
-		sequence = [for (data in sources) new BenefitEntry(data,capabilities)];
+		sequence = [for (data in sources) new BenefitEntry(data,capabilities,instanceLimit>0)];
 	}
 }
 @:access(gxe.assets._internal.ResidencyCostModel)
@@ -173,11 +208,11 @@ private class BenefitEntry {
 	public var automatic:Bool;
 	public var unit:Dynamic;
 	public var kind:Int;
-	public function new(data:TextureData, capabilities:TextureBatchCapabilities) {
+	public function new(data:TextureData, capabilities:TextureBatchCapabilities,external:Bool) {
 		this.data = data; revision = data.contentRevision; width = data.width; height = data.height;
 		pma = data.premultipliedAlpha; family = data.arrayFamily; layer = data.arrayFamilyLayer;
-		consent = data.allowFamilyPlacement; automatic=data.automaticBatching; unit = ResidencyCostModel.unit(data,capabilities);
-		var backing = ResidencyCostModel.backingData(data,capabilities);
+		consent = data.allowFamilyPlacement; automatic=data.automaticBatching; unit = ResidencyCostModel.unit(data,capabilities,external);
+		var backing = ResidencyCostModel.backingData(data,capabilities,external);
 		kind = backing.arrayFamily != null && (capabilities == null || capabilities.arraySlots > 0) ? 1 : 0;
 	}
 }
