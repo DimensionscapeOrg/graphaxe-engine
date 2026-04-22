@@ -37,7 +37,7 @@ import lime.utils.UInt16Array;
  * The renderer keeps the public display tree small while giving `Mesh3D`, `Image3D`,
  * `Surface`, and `Model3D` a shared depth-tested triangle path.
  */
-class Basic3DRenderer implements IView3DRenderer
+class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle
 {
 	private static inline var GPU_MAX_DIRECTIONAL_LIGHTS:Int = 4;
 	private static inline var FLOATS_PER_VERTEX:Int = 10;
@@ -76,6 +76,12 @@ class Basic3DRenderer implements IView3DRenderer
 	private var pointLights:Array<PointLightRenderState> = [];
 	private var spotLights:Array<SpotLightRenderState> = [];
 	private var activeStats:RenderStats3D;
+	private var resourceRuntime:gx.runtime.GraphaxeRuntime;
+	private var resourceContext:gx.rendering.ITextureGenerationContext;
+	private var resourceGeneration:Int=-1;
+	public var disposed(default,null):Bool=false;
+	/** Successful program compilations over this renderer's lifetime, including warmup. */
+	public var shaderCompilationCount(default,null):Int=0;
 
 	/**
 	 * Creates the default forward-style 3D renderer used by `View3D`.
@@ -83,6 +89,93 @@ class Basic3DRenderer implements IView3DRenderer
 	 * GPU resources are created lazily on the first compatible render call.
 	 */
 	public function new() {}
+
+	/** Compile supported variants at a controlled loading boundary, without drawing,
+	 * uploading geometry or discovering textures. True means all currently enabled
+	 * variants are ready. A compile/link is indivisible and may exceed a time budget.
+	 */
+	public function warmup(runtime:gx.runtime.GraphaxeRuntime,maxPrograms:Int=1):Bool {
+		if(disposed)throw new gx.errors.StateError("Cannot warm a disposed 3D renderer.");
+		if(runtime==null || maxPrograms<1)throw new gx.errors.ArgumentError("Warmup needs a runtime and a positive program limit.");
+		if(runtime.isRenderScopeActive())throw new gx.errors.StateError("Warm shaders outside active rendering.");
+		if(runtime.getGPUBackend()!=GPUBackend.OPENGL && runtime.getGPUBackend()!=GPUBackend.WEBGL)
+			throw new gx.errors.StateError("Basic3DRenderer warmup requires an active GL context.");
+		if(runtime.window!=null)runtime.window.activate();
+		adoptRuntime(runtime);
+		var arrays=textureArraysEnabled && runtime.supportsTextureArrays(),budget=maxPrograms;
+		var ready=true;
+		for(gpu in [false,true])for(index in 0...(gpu && modelBatchingEnabled && canInstance ? 4 : 2)) {
+			var array=index%2==1;if(array && !arrays)continue;
+			var variants=gpu ? gpuVariants : cpuVariants;
+			if(variants[index]==null) {
+				if(budget>0){selectShader(gpu,array,index>=2);budget--;}
+				else ready=false;
+			}
+		}
+		return ready;
+	}
+
+	/** Release only renderer-owned buffers/programs. Textures and source geometry stay
+	 * caller-owned. May be called again; a disposed renderer cannot be reused.
+	 */
+	public function dispose():Void {
+		if(disposed)return;
+		if(resourceRuntime!=null && resourceRuntime.isRenderScopeActive())
+			throw new gx.errors.StateError("Dispose 3D resources outside active rendering.");
+		releaseResources();disposed=true;
+		uploadVertices=new Float32Array(0);uploadIndices=new UInt16Array(0);instanceData=new Float32Array(0);
+		opaqueItems.resize(0);transparentItems.resize(0);evidenceTextures.resize(0);
+		directionalLights.resize(0);pointLights.resize(0);spotLights.resize(0);activeStats=null;
+	}
+
+	private function adoptRuntime(runtime:gx.runtime.GraphaxeRuntime):Void {
+		var next=runtime.getTextureGenerationContext(),generation=next!=null ? next.getTextureGeneration() : -1;
+		if(resourceRuntime!=runtime || resourceContext!=next || resourceGeneration!=generation) {
+			if(resourceRuntime==runtime && (resourceContext!=next || resourceGeneration!=generation))forgetResources();
+			else releaseResources();
+			resourceRuntime=runtime;resourceContext=next;resourceGeneration=generation;
+			instancing=runtime.getGLInstancingContext();
+			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
+		}
+	}
+
+	private function releaseResources():Void {
+		var owner=resourceRuntime;
+		var usage=owner!=null ? owner.painter.textureUsageObserver : null;
+		if(Std.isOfType(usage,IModelTextureUsageObserver))
+			(cast usage:IModelTextureUsageObserver).beginModelEvidence(evidenceDomain,false,false,MAX_INSTANCE_RUN);
+		var live=owner!=null && owner.getTextureGenerationContext()==resourceContext
+			&& (resourceContext==null || resourceContext.getTextureGeneration()==resourceGeneration)
+			&& (owner.getGPUBackend()==GPUBackend.OPENGL || owner.getGPUBackend()==GPUBackend.WEBGL);
+		var previous=gx.runtime.Window.current,switched=false;
+		if(live && gx.runtime.GraphaxeRuntime.current!=owner) {
+			if(owner.isRenderScopeActive() || owner.window==null || previous==null)
+				throw new gx.errors.StateError("Release 3D resources with their owning window current.");
+			owner.window.activate();switched=true;
+		}
+		try if(live) {
+			for(state in cpuVariants)if(state!=null)GL.deleteProgram(state.program);
+			for(state in gpuVariants)if(state!=null)GL.deleteProgram(state.program);
+			if(vertexBuffer!=null)GL.deleteBuffer(vertexBuffer);
+			if(indexBuffer!=null)GL.deleteBuffer(indexBuffer);
+			if(instanceBuffer!=null)GL.deleteBuffer(instanceBuffer);
+			for(handle in gpuVertexHandles)if(handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			for(handle in gpuIndexHandles)if(handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			owner.invalidateRenderStateCache();
+		} catch(error:Dynamic) {if(switched)previous.activate();throw error;}
+		if(switched)previous.activate();
+		forgetResources();resourceRuntime=null;resourceContext=null;resourceGeneration=-1;
+	}
+
+	private function forgetResources():Void {
+		// Context-loss handles may share numeric names with new objects: never delete them.
+		cpuVariants=[];gpuVariants=[];cpuShader=gpuShader=null;
+		vertexBuffer=indexBuffer=instanceBuffer=null;
+		gpuVertexHandles=new ObjectMap();gpuIndexHandles=new ObjectMap();
+		textureBinding.resolve(null);instancing=null;canInstance=false;
+		opaqueItems.resize(0);transparentItems.resize(0);evidenceTextures.resize(0);
+		directionalLights.resize(0);pointLights.resize(0);spotLights.resize(0);
+	}
 
 	/**
 	 * Renders the current `View3D` scene into the active GPU context.
@@ -113,8 +206,11 @@ class Basic3DRenderer implements IView3DRenderer
 
 	private function renderScene(view:View3D, context:GPUContext):Void
 	{
+		if(disposed)throw new gx.errors.StateError("Cannot draw a disposed 3D renderer.");
 		if (view == null || context == null || view.stage3D == null) return;
 		if (context.backend != GPUBackend.OPENGL && context.backend != GPUBackend.WEBGL) return;
+		if(context.runtime==null)return;
+		adoptRuntime(context.runtime);
 
 		var projection = new ProjectionParameters();
 		projection.configure(context.width, context.height, view.camera);
@@ -699,6 +795,12 @@ class Basic3DRenderer implements IView3DRenderer
 			GL.deleteShader(vertex);if(fragment!=null)GL.deleteShader(fragment);throw error;
 		}
 		GL.deleteShader(vertex);GL.deleteShader(fragment);
+		try initializeShaderLocations(state,gpu,instanced)
+		catch(error:Dynamic){GL.deleteProgram(state.program);throw error;}
+		variants[index]=state;shaderCompilationCount++;return state;
+	}
+
+	private function initializeShaderLocations(state:Basic3DShader,gpu:Bool,instanced:Bool):Void {
 		if(!gpu) state.positionLocation=GL.getAttribLocation(state.program,"a_positionClip");
 		if(!gpu) state.texCoordLocation=GL.getAttribLocation(state.program,"a_texCoord");
 		if(!gpu) state.colorLocation=GL.getAttribLocation(state.program,"a_color");
@@ -740,9 +842,8 @@ class Basic3DRenderer implements IView3DRenderer
 			state.gpuDirectionalLightDirectionLocations.push(GL.getUniformLocation(state.program,"u_directionalLightDirections["+index+"]"));
 			state.gpuDirectionalLightColorLocations.push(GL.getUniformLocation(state.program,"u_directionalLightColors["+index+"]"));
 		}
-				if(instanced)for(name in ["a_modelRow0","a_modelRow1","a_modelRow2","a_normalRow0","a_normalRow1","a_normalRow2","a_uvTransform","a_uvBounds","a_instanceParams"])
+		if(instanced)for(name in ["a_modelRow0","a_modelRow1","a_modelRow2","a_normalRow0","a_normalRow1","a_normalRow2","a_uvTransform","a_uvBounds","a_instanceParams"])
 			state.instanceLocations.push(GL.getAttribLocation(state.program,name));
-		variants[index]=state;return state;
 	}
 
 	private static function instanceVertexShader(source:String):String {

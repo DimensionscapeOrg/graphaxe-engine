@@ -80,9 +80,45 @@ changes retire that renderer's evidence without replacing the active 2D signatur
 Both evidence types share history limits, scan budgets, confirmation, expiry and
 the existing paced preparation/publication scheduler.
 
-Shader warmup, complete 3D resource disposal/recovery and broader driver budgeting
-remain separate work. New shader variants compile at first use and can hitch.
-Vulkan is not covered by this GL path.
+## 3D renderer lifecycle
+
+`View3D` owns its default renderer and releases it when replaced or disposed.
+Custom renderer overrides remain caller-owned, so sharing one does not let a view
+destroy another view's renderer. `view.setRenderer(renderer,true)` explicitly
+transfers ownership and requires `IView3DRendererLifecycle`. A disposed view cannot
+accept another renderer, and disposing `Basic3DRenderer` is idempotent and terminal.
+It deletes its programs and CPU/GPU/instance buffers and drops cached references;
+source textures, authored families and source vertex/index data remain caller-owned.
+Model evidence for a released renderer is retired as well.
+
+Call `renderer.warmup(runtime)` at a controlled loading boundary until it returns
+true. The default limit is one missing program variant per call; pass a positive
+`maxPrograms` for an explicit larger loading-screen batch. Capability flags determine
+which variants are needed. Warmup performs no draws, geometry uploads or texture
+discovery and repeated calls after readiness do not compile again.
+`shaderCompilationCount` counts successful publications over the renderer's lifetime.
+Warmup and disposal reject active rendering scopes. Compilation/linking remains an
+indivisible driver operation, so one variant can exceed a frame budget. Unwarmed
+variants still compile on demand; this is not an automatic shader scheduling policy.
+Readiness means cached linked programs; drivers may defer additional work until the
+first actual draw, so it does not guarantee hitch-free first use.
+
+GX exposes the existing `ITextureGenerationContext` through the runtime without
+allocating a descriptor or initializing the device. The renderer compares adapter
+identity and generation before using cached resources. After a context reset it
+forgets stale native handles, uniform locations and binding state, then recreates
+programs/buffers and uploads source geometry even if revisions did not change.
+It never deletes stale names in a new context. A renderer keeps one runtime's cache;
+moving it between live hosted windows releases the old cache in its owning window
+and restores the current window. Use separate renderers for concurrent windows to
+avoid repeated cache replacement. Unhosted cross-context transfers must release
+the renderer with its owning context current.
+
+The native lifecycle oracle checks real object deletion, bounded warmup and fresh
+uploads/pixels after explicit invalidation with old fixture resources discarded.
+This is not certification of physical driver loss or multi-window/device recovery.
+Broader driver budgeting and cache residency policy remain separate work. Vulkan is
+not covered by this GL path.
 
 ## Tests
 

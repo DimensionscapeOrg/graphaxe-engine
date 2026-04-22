@@ -163,7 +163,7 @@ class ModelInstancing3DGpuOracle {
 			}
 			compare("Packed 2D regions share one indexed draw",1,4*144);
 		} catch(error:Dynamic)errors.push(Std.string(error));
-		runtime.painter.textureUsageObserver=previous;if(manager!=null)manager.finish();root.removeFromParent(true);if(template!=null)template.dispose();
+		runtime.painter.textureUsageObserver=previous;if(manager!=null)manager.finish();root.removeFromParent(true);renderer.dispose();if(template!=null)template.dispose();
 		for(p in placements)p.retire();if(family!=null)family.dispose();for(texture in backings)texture.dispose();for(texture in sources)texture.dispose();
 		target.dispose();runtime.invalidateRenderStateCache();return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
 	}

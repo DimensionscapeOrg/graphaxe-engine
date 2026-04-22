@@ -5,6 +5,7 @@ import gx.gpu.GPUContext;
 import gxe.camera.Camera3D;
 import gxe.rendering.Basic3DRenderer;
 import gxe.rendering.IView3DRenderer;
+import gxe.rendering.IView3DRendererLifecycle;
 import gx.runtime.GraphaxeRuntime;
 
 /**
@@ -33,6 +34,7 @@ class View3D extends RenderView
 	public var stage3D(default, null):Stage3D;
 
 	private var _renderer:IView3DRenderer;
+	private var ownsRenderer:Bool=false;
 
 	/**
 	 * Creates a 3D render host with its own stage, camera, and renderer.
@@ -49,6 +51,7 @@ class View3D extends RenderView
 		stage3D.__setView(this);
 		camera = new Camera3D();
 		_renderer = renderer != null ? renderer : new Basic3DRenderer();
+		ownsRenderer=renderer==null;
 		renderCallback = renderSceneToSurface;
 	}
 
@@ -57,6 +60,7 @@ class View3D extends RenderView
 	 */
 	public override function dispose():Void
 	{
+		releaseRenderer();
 		if (stage3D != null)
 		{
 			stage3D.__setView(null);
@@ -142,8 +146,25 @@ class View3D extends RenderView
 
 	private function set_renderer(value:IView3DRenderer):IView3DRenderer
 	{
-		_renderer = value != null ? value : new Basic3DRenderer();
+		return setRenderer(value);
+	}
+
+	/** Custom renderers remain caller-owned unless ownership is explicitly transferred.
+	 * Sharing a caller-owned renderer between views never makes one view dispose it.
+	 */
+	public function setRenderer(value:IView3DRenderer,takeOwnership:Bool=false):IView3DRenderer {
+		if(takeOwnership && value!=null && !Std.isOfType(value,IView3DRendererLifecycle))
+			throw new gx.errors.ArgumentError("Owned 3D renderers must implement IView3DRendererLifecycle.");
+		if(stage3D==null)throw new gx.errors.StateError("Cannot replace a disposed view's renderer.");
+		if(_renderer==value && value!=null) {if(takeOwnership)ownsRenderer=true;return value;}
+		releaseRenderer();
+		_renderer=value!=null ? value : new Basic3DRenderer();ownsRenderer=value==null || takeOwnership;
 		invalidateScene();
 		return _renderer;
+	}
+	private function releaseRenderer():Void {
+		if(ownsRenderer && Std.isOfType(_renderer,IView3DRendererLifecycle))
+			(cast _renderer:IView3DRendererLifecycle).dispose();
+		_renderer=null;ownsRenderer=false;
 	}
 }
