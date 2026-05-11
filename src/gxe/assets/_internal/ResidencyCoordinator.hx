@@ -80,6 +80,21 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var phaseCursor:Int=0;
 	private var cleanupCursor:Int=0;
 	private var passDeadline:Float=0;
+	private var shaderWarmup=new ShaderWarmupQueue();
+	/** Register only with an existing engine owner, never create policy from a draw. */
+	public static function observeShaders(runtime:GraphaxeRuntime,task:IShaderWarmupTask):Void {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		if(owner!=null && owner.owners>0 && owner.options.shaderWarmupEnabled)
+			owner.shaderWarmup.observe(task,TimeTools.nowSeconds(),owner.frame,owner.options.maxShaderWarmupTasks);
+	}
+	public static function forgetShaders(runtime:GraphaxeRuntime,task:IShaderWarmupTask):Void {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		if(owner!=null)owner.shaderWarmup.remove(task);
+	}
+	public static function recordShaderCompilation(runtime:GraphaxeRuntime,milliseconds:Float):Void {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		if(owner!=null && owner.owners>0 && owner.options.shaderWarmupEnabled)owner.shaderWarmup.record(milliseconds);
+	}
 	private var treePreferred:Map<String,Bool> = new Map();
 	private var treePreferredKeys:Array<String> = [];
 	private var nextResourceId:Int = 0;
@@ -293,6 +308,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	/** Safe-boundary scheduler separated for deterministic policy tests. */
 	public function advance(now:Float, arraysSupported:Bool, maxTextureSize:Int,?preparer:ITextureArrayPreparationContext,?refresher:ITextureArrayRefreshContext,?texturePreparer:ITexturePreparationContext):Void {
 		var start = TimeTools.nowSeconds();
+		shaderWarmup.beginPass();
 		options.validate(); time = now; frame++;
 		reconcileContext(preparer != null ? cast preparer : cast texturePreparer);
 		immediate=options.promotionMode==gxe.assets.AssetPromotionMode.Immediate;
@@ -311,6 +327,10 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			Math.max(0,(start-renderStart)*1000),options.frameReserveMilliseconds,options.frameHeadroomFraction);
 		stats.frameWorkSampled=frameBudget.sampled;stats.estimatedRenderMilliseconds=frameBudget.renderMilliseconds;
 		stats.lastCpuBudgetMilliseconds=cpuBudget;
+		var shaderBudget=cpuBudget;
+		if(immediate && runtime!=null && options.frameHeadroomBudget)
+			shaderBudget=frameBudget.quote(start,options.maintenanceMilliseconds,targetFps,updateWork,
+				Math.max(0,(start-renderStart)*1000),options.frameReserveMilliseconds,options.frameHeadroomFraction);
 		discretionary=cpuBudget>0 && memoryPressureBytes==null && now>=resumeAfter;
 		if(cpuBudget==0)stats.headroomDeferrals++;
 		var activeBudget=Math.min(options.maintenanceMilliseconds,Math.max(cpuBudget,options.cleanupFloorMilliseconds));
@@ -320,11 +340,12 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		for (key in treePreferredKeys) treePreferred.remove(key); treePreferredKeys.resize(0);
 		if(profile)stats.historyMilliseconds=(TimeTools.nowSeconds()-start)*1000;
 		var changed=applyMemoryPressure(deadline),initialPending=pending,initialMigration=migration,initialTree=pendingTree;
-		stats.firstPhase=phaseCursor;phaseCursor=(phaseCursor+1)%3;
+		if(!options.shaderWarmupEnabled)shaderWarmup.clear();
+		stats.firstPhase=phaseCursor;phaseCursor=(phaseCursor+1)%4;
 		// Bounded rotating opportunities, not a hard operation-time guarantee. Unspent slices
 		// are not permission to grow the configured CPU/byte/memory ceilings.
-		for(slot in 0...3) {
-			var phase=(stats.firstPhase+slot)%3,phaseStart=TimeTools.nowSeconds();
+		for(slot in 0...4) {
+			var phase=(stats.firstPhase+slot)%4,phaseStart=TimeTools.nowSeconds();
 			if(phaseStart>=deadline)break;
 			var phaseDeadline=immediate ? deadline : Math.min(deadline,phaseStart+activeBudget/3000);
 			switch phase {
@@ -360,6 +381,10 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 					if(migration==null && pending==null && pendingTree==null && options.migrationEnabled && now>=nextMigrationTime && TimeTools.nowSeconds()<phaseDeadline)
 						if(planMigration(arraysSupported,maxTextureSize,preparer,phaseDeadline))changed=true;
 					if(profile)stats.migrationMilliseconds=(TimeTools.nowSeconds()-next)*1000;
+				case 3:
+					// Immediate texture promotion does not bypass shader/headroom pacing.
+					shaderWarmup.advance(runtime,now,Math.min(deadline,start+shaderBudget/1000),options,
+						discretionary && runtime!=null && !runtime.isRenderScopeActive());
 			}
 		}
 		// Explicit warm-up policy: drain already admitted work, but stop on a no-progress
@@ -378,6 +403,11 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		stats.benefitWindows=costModel.windows;stats.benefitEntries=costModel.entries;
 		if(changed && runtime!=null)runtime.painter.invalidateRetainedScene();
 		stats.queuedCandidates=pendingCount;stats.maintenancePasses++;
+		stats.shaderWarmupTasks=shaderWarmup.length;stats.shaderWarmupCompilations=shaderWarmup.compilations;
+		stats.shaderWarmupFailures=shaderWarmup.failures;stats.shaderWarmupDeferrals=shaderWarmup.deferrals;
+		stats.shaderWarmupMilliseconds=shaderWarmup.lastMilliseconds;
+		stats.estimatedShaderWarmupMilliseconds=shaderWarmup.estimatedMilliseconds;
+		stats.lastShaderWarmupError=shaderWarmup.lastError;
 		stats.maintenanceMilliseconds=(TimeTools.nowSeconds()-start)*1000;
 		maintenanceSpent+=stats.maintenanceMilliseconds;
 		if(!immediate && stats.maintenanceMilliseconds>activeBudget)stats.deadlineExceededPasses++;
@@ -395,6 +425,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		resourceContext=context;resourceGeneration=generation;
 		if(!reset)return;
 		stats.contextResets++;
+		shaderWarmup.clear();
 		cancelMigration();cancelAllPreparations();cancelTreePreparation();
 		costModel.clear();stats.benefitWindows=stats.benefitEntries=0;
 		for(group in aliases.copy()) {
@@ -1095,6 +1126,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha;
 	}
 	private function close():Void {
+		shaderWarmup.clear();stats.shaderWarmupTasks=0;
 		cancelMigration();cancelAllPreparations();cancelTreePreparation();costModel.clear(); stats.benefitWindows = stats.benefitEntries = 0;
 		for (group in aliases) { for(record in group.members.copy())retireAliasMember(group,record); disposeAliasGroup(group); }
 		aliases=[];

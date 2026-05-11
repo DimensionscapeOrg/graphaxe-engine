@@ -60,6 +60,11 @@ class AssetResidencyOptions {
 	public var frameHeadroomFraction:Float=.25;
 	/** Small correctness/pressure cleanup opportunity when discretionary headroom is zero. */
 	public var cleanupFloorMilliseconds:Float=.05;
+	/** Prepare 3D shader variants in the same maintenance pass; false keeps lazy/manual compilation. */
+	public var shaderWarmupEnabled:Bool=true;
+	public var maxShaderWarmupTasks:Int=32;
+	/** Cold-start CPU admission estimate, not a compile/link time guarantee. */
+	public var shaderWarmupEstimateMilliseconds:Float=.05;
 	public function new() {}
 	public function validate():Void {
 		if ((promotionMode != Paced && promotionMode != Immediate)
@@ -80,7 +85,9 @@ class AssetResidencyOptions {
 			|| !Math.isFinite(uploadTimeFraction) || uploadTimeFraction<=0 || uploadTimeFraction>1
 			|| !Math.isFinite(frameReserveMilliseconds) || frameReserveMilliseconds<0
 			|| !Math.isFinite(frameHeadroomFraction) || frameHeadroomFraction<=0 || frameHeadroomFraction>1
-			|| !Math.isFinite(cleanupFloorMilliseconds) || cleanupFloorMilliseconds<0)
+			|| !Math.isFinite(cleanupFloorMilliseconds) || cleanupFloorMilliseconds<0
+			|| maxShaderWarmupTasks<1 || maxShaderWarmupTasks>2048
+			|| !Math.isFinite(shaderWarmupEstimateMilliseconds) || shaderWarmupEstimateMilliseconds<=0)
 			throw new gx.errors.ArgumentError("Invalid engine asset residency budgets.");
 	}
 }

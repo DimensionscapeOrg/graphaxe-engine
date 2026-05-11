@@ -29,6 +29,14 @@ class AssetResidencyStats {
 	public var maintenancePasses:Int = 0;
 	public var deadlineExceededPasses:Int = 0;
 	public var maxMaintenanceMilliseconds:Float = 0;
+	/** Runtime queue size, successful warmup steps and CPU wall time; not GPU readiness timings. */
+	public var shaderWarmupTasks:Int=0;
+	public var shaderWarmupCompilations:Int=0;
+	public var shaderWarmupFailures:Int=0;
+	public var shaderWarmupDeferrals:Int=0;
+	public var shaderWarmupMilliseconds:Float=0;
+	public var estimatedShaderWarmupMilliseconds:Float=0;
+	public var lastShaderWarmupError:String;
 	public var lastCpuCopyBytes:Int=0;
 	public var packingMilliseconds:Float=0;
 	public var publicationMilliseconds:Float=0;
@@ -59,7 +67,7 @@ class AssetResidencyStats {
 	public var adaptiveUploadThrottles:Int = 0;
 	public var lastUploadBudgetBytes:Int = 0;
 	public var estimatedUploadMillisecondsPerKiB:Float = 0;
-	/** First scheduler phase this pass: 0 cleanup, 1 discovery/admission, 2 staged work/planning. */
+	/** First scheduler phase: 0 cleanup, 1 discovery/admission, 2 staged work/planning, 3 shader warmup. */
 	public var firstPhase:Int = 0;
 	/** Independent cleanup rotation: 0 trees, 1 aliases, 2 owned families; -1 if skipped. */
 	public var firstCleanupLane:Int = -1;

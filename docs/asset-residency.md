@@ -99,9 +99,36 @@ discovery and repeated calls after readiness do not compile again.
 `shaderCompilationCount` counts successful publications over the renderer's lifetime.
 Warmup and disposal reject active rendering scopes. Compilation/linking remains an
 indivisible driver operation, so one variant can exceed a frame budget. Unwarmed
-variants still compile on demand; this is not an automatic shader scheduling policy.
+variants still compile on demand.
 Readiness means cached linked programs; drivers may defer additional work until the
 first actual draw, so it does not guarantee hitch-free first use.
+
+Engine-managed renderers also register for opportunistic warmup when drawn.
+The runtime's existing maintenance scheduler rotates a fourth shader lane alongside
+cleanup, admission and staged texture work. It attempts at most one missing variant
+per main-frame boundary, after the usual minimum age/observed-frame gates. Explicit
+captures do not run automatic maintenance. No new coordinator is created by a draw.
+GX itself remains policy-free, and custom renderers need not implement this feature.
+
+`assets.options.shaderWarmupEnabled` and `renderer.automaticShaderWarmup` are
+independent opt-outs; disabling asset residency removes its scheduler altogether.
+`maxShaderWarmupTasks` bounds registered renderers (default 32), and idle tasks expire
+under `idleSeconds`. Disposal, runtime transfer and context reset cancel registrations.
+Tasks that have warmed all enabled variants remain observable for later capability
+changes, but do not compile again. Source discovery never compiles programs.
+
+Warmup shares the existing CPU deadline and measured frame headroom, with no second
+maintenance allowance. Immediate texture promotion does not bypass shader pacing.
+The initial admission estimate is `shaderWarmupEstimateMilliseconds` (0.05 ms),
+then measured compile/link CPU cost conservatively raises the runtime-wide estimate.
+Required draw-time and explicit loading-screen compilations also seed this feedback,
+so a known expensive driver does not need another speculative stall to be identified.
+If that cost cannot fit, automatic work stays deferred; use explicit loading-screen
+warmup instead. One cold compile can still exceed the deadline. Drivers may also
+defer GPU work until first use, so this is not a hitch-free or GPU-time guarantee.
+Warmup failures are counted with the last error retained, without per-frame retry;
+actual draw-time compilation still reports required shader failures normally.
+`assets.stats` includes task, successful-step, failure, deferral and CPU-time counters.
 
 GX exposes the existing `ITextureGenerationContext` through the runtime without
 allocating a descriptor or initializing the device. The renderer compares adapter

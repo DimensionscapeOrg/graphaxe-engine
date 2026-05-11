@@ -37,7 +37,7 @@ import lime.utils.UInt16Array;
  * The renderer keeps the public display tree small while giving `Mesh3D`, `Image3D`,
  * `Surface`, and `Model3D` a shared depth-tested triangle path.
  */
-class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle
+class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle implements gxe.assets._internal.IShaderWarmupTask
 {
 	private static inline var GPU_MAX_DIRECTIONAL_LIGHTS:Int = 4;
 	private static inline var FLOATS_PER_VERTEX:Int = 10;
@@ -57,6 +57,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	public var textureArraysEnabled:Bool=true;
 	/** Batch only adjacent compatible opaque meshes sharing the same geometry buffers. */
 	public var modelBatchingEnabled:Bool=true;
+	/** Opt out of engine-scheduled warmup without disabling explicit loading-screen warmup. */
+	public var automaticShaderWarmup:Bool=true;
 	private static inline var INSTANCE_FLOATS:Int=36;
 	private static inline var MAX_INSTANCE_RUN:Int=256;
 	private static var nextEvidenceId:Int=0;
@@ -114,6 +116,23 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		}
 		return ready;
 	}
+	@:dox(hide)
+	public function canWarmShaders(runtime:gx.runtime.GraphaxeRuntime):Bool {
+		return !disposed && automaticShaderWarmup && resourceRuntime==runtime && runtime!=null
+			&& (runtime.getGPUBackend()==GPUBackend.OPENGL || runtime.getGPUBackend()==GPUBackend.WEBGL);
+	}
+	@:dox(hide)
+	public function hasColdShaders(runtime:gx.runtime.GraphaxeRuntime):Bool {
+		var context=runtime.getTextureGenerationContext();
+		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration))return true;
+		var arrays=textureArraysEnabled && runtime.supportsTextureArrays();
+		for(index in 0...2)if((index==0 || arrays) && cpuVariants[index]==null)return true;
+		for(index in 0...(modelBatchingEnabled && canInstance ? 4 : 2))
+			if((index%2==0 || arrays) && gpuVariants[index]==null)return true;
+		return false;
+	}
+	@:dox(hide)
+	public function warmShader(runtime:gx.runtime.GraphaxeRuntime):Void {warmup(runtime,1);}
 
 	/** Release only renderer-owned buffers/programs. Textures and source geometry stay
 	 * caller-owned. May be called again; a disposed renderer cannot be reused.
@@ -141,6 +160,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 
 	private function releaseResources():Void {
 		var owner=resourceRuntime;
+		gxe.assets._internal.ResidencyCoordinator.forgetShaders(owner,this);
 		var usage=owner!=null ? owner.painter.textureUsageObserver : null;
 		if(Std.isOfType(usage,IModelTextureUsageObserver))
 			(cast usage:IModelTextureUsageObserver).beginModelEvidence(evidenceDomain,false,false,MAX_INSTANCE_RUN);
@@ -168,6 +188,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	}
 
 	private function forgetResources():Void {
+		gxe.assets._internal.ResidencyCoordinator.forgetShaders(resourceRuntime,this);
 		// Context-loss handles may share numeric names with new objects: never delete them.
 		cpuVariants=[];gpuVariants=[];cpuShader=gpuShader=null;
 		vertexBuffer=indexBuffer=instanceBuffer=null;
@@ -211,6 +232,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if (context.backend != GPUBackend.OPENGL && context.backend != GPUBackend.WEBGL) return;
 		if(context.runtime==null)return;
 		adoptRuntime(context.runtime);
+		if(automaticShaderWarmup)gxe.assets._internal.ResidencyCoordinator.observeShaders(context.runtime,this);
 
 		var projection = new ProjectionParameters();
 		projection.configure(context.width, context.height, view.camera);
@@ -772,6 +794,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		var variants=gpu ? gpuVariants : cpuVariants,index=(array ? 1 : 0)+(instanced ? 2 : 0);
 		var state=variants[index];
 		if(state!=null)return state;
+		var compileStart=gx.utils.TimeTools.nowSeconds();
 		state=new Basic3DShader();
 		var vertexSource=gpu ? GPU_VERTEX_SHADER_SOURCE : VERTEX_SHADER_SOURCE;
 		var fragmentSource=FRAGMENT_SHADER_SOURCE;
@@ -797,7 +820,9 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		GL.deleteShader(vertex);GL.deleteShader(fragment);
 		try initializeShaderLocations(state,gpu,instanced)
 		catch(error:Dynamic){GL.deleteProgram(state.program);throw error;}
-		variants[index]=state;shaderCompilationCount++;return state;
+		variants[index]=state;shaderCompilationCount++;
+		gxe.assets._internal.ResidencyCoordinator.recordShaderCompilation(resourceRuntime,(gx.utils.TimeTools.nowSeconds()-compileStart)*1000);
+		return state;
 	}
 
 	private function initializeShaderLocations(state:Basic3DShader,gpu:Bool,instanced:Bool):Void {
