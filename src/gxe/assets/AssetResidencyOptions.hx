@@ -63,6 +63,8 @@ class AssetResidencyOptions {
 	/** Prepare 3D shader variants in the same maintenance pass; false keeps lazy/manual compilation. */
 	public var shaderWarmupEnabled:Bool=true;
 	public var maxShaderWarmupTasks:Int=32;
+	/** Background geometry retirement registrations; each renderer still enforces its own admission limits. */
+	public var maxGeometryCaches:Int=32;
 	/** Cold-start CPU admission estimate, not a compile/link time guarantee. */
 	public var shaderWarmupEstimateMilliseconds:Float=.05;
 	public function new() {}
@@ -87,6 +89,7 @@ class AssetResidencyOptions {
 			|| !Math.isFinite(frameHeadroomFraction) || frameHeadroomFraction<=0 || frameHeadroomFraction>1
 			|| !Math.isFinite(cleanupFloorMilliseconds) || cleanupFloorMilliseconds<0
 			|| maxShaderWarmupTasks<1 || maxShaderWarmupTasks>2048
+			|| maxGeometryCaches<1 || maxGeometryCaches>2048
 			|| !Math.isFinite(shaderWarmupEstimateMilliseconds) || shaderWarmupEstimateMilliseconds<=0)
 			throw new gx.errors.ArgumentError("Invalid engine asset residency budgets.");
 	}

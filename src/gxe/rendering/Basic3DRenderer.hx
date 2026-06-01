@@ -37,7 +37,7 @@ import lime.utils.UInt16Array;
  * The renderer keeps the public display tree small while giving `Mesh3D`, `Image3D`,
  * `Surface`, and `Model3D` a shared depth-tested triangle path.
  */
-class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle implements gxe.assets._internal.IShaderWarmupTask
+class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle implements gxe.assets._internal.IShaderWarmupTask implements gxe.assets._internal.IGeometryCacheMaintenance
 {
 	private static inline var GPU_MAX_DIRECTIONAL_LIGHTS:Int = 4;
 	private static inline var FLOATS_PER_VERTEX:Int = 10;
@@ -70,6 +70,9 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private var canInstance:Bool=false;
 	private var gpuVertexHandles:ObjectMap<VertexData, Basic3DVertexBufferHandle> = new ObjectMap();
 	private var gpuIndexHandles:ObjectMap<IndexData, Basic3DIndexBufferHandle> = new ObjectMap();
+	public var geometryCacheOptions(default,null)=new GeometryCacheOptions();
+	public var geometryCacheStats(default,null)=new GeometryCacheStats();
+	private var geometryResidency:gxe.rendering._internal.GeometryResidency;
 	private var uploadVertices:Float32Array = new Float32Array(0);
 	private var uploadIndices:UInt16Array = new UInt16Array(0);
 	private var opaqueItems:Array<View3DRenderItem> = [];
@@ -90,7 +93,39 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	 *
 	 * GPU resources are created lazily on the first compatible render call.
 	 */
-	public function new() {}
+	public function new() {
+		geometryResidency=new gxe.rendering._internal.GeometryResidency(geometryCacheOptions,geometryCacheStats,releaseGeometrySource);
+	}
+	@:dox(hide)
+	public function hasGeometryCache(runtime:gx.runtime.GraphaxeRuntime):Bool {
+		return !disposed && runtime!=null && resourceRuntime==runtime && geometryCacheStats.buffers>0;
+	}
+	/** Retire idle/excess retained buffers at a safe context boundary, within a cooperative deadline.
+	 * Engine owners schedule this automatically; standalone renderers may call it explicitly.
+	 */
+	public function maintainGeometryCache(runtime:gx.runtime.GraphaxeRuntime,now:Float,deadline:Float):Void {
+		if(runtime==null || resourceRuntime!=runtime || disposed)return;
+		if(runtime.isRenderScopeActive())throw new gx.errors.StateError("Retire 3D geometry outside active rendering.");
+		var context=runtime.getTextureGenerationContext();
+		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration)) {
+			forgetResources(true);return;
+		}
+		if(gx.runtime.GraphaxeRuntime.current!=runtime)return;
+		var before=geometryCacheStats.buffers;
+		geometryResidency.maintain(now,deadline);
+		if(geometryCacheStats.buffers!=before)runtime.invalidateRenderStateCache();
+	}
+	private function releaseGeometrySource(source:Dynamic):Void {
+		if(Std.isOfType(source,VertexData)) {
+			var handle=gpuVertexHandles.get(cast source);
+			if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			gpuVertexHandles.remove(cast source);
+		} else {
+			var handle=gpuIndexHandles.get(cast source);
+			if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			gpuIndexHandles.remove(cast source);
+		}
+	}
 
 	/** Compile supported variants at a controlled loading boundary, without drawing,
 	 * uploading geometry or discovering textures. True means all currently enabled
@@ -150,7 +185,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private function adoptRuntime(runtime:gx.runtime.GraphaxeRuntime):Void {
 		var next=runtime.getTextureGenerationContext(),generation=next!=null ? next.getTextureGeneration() : -1;
 		if(resourceRuntime!=runtime || resourceContext!=next || resourceGeneration!=generation) {
-			if(resourceRuntime==runtime && (resourceContext!=next || resourceGeneration!=generation))forgetResources();
+			if(resourceRuntime==runtime && (resourceContext!=next || resourceGeneration!=generation))forgetResources(true);
 			else releaseResources();
 			resourceRuntime=runtime;resourceContext=next;resourceGeneration=generation;
 			instancing=runtime.getGLInstancingContext();
@@ -161,6 +196,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private function releaseResources():Void {
 		var owner=resourceRuntime;
 		gxe.assets._internal.ResidencyCoordinator.forgetShaders(owner,this);
+		gxe.assets._internal.ResidencyCoordinator.forgetGeometry(owner,this);
 		var usage=owner!=null ? owner.painter.textureUsageObserver : null;
 		if(Std.isOfType(usage,IModelTextureUsageObserver))
 			(cast usage:IModelTextureUsageObserver).beginModelEvidence(evidenceDomain,false,false,MAX_INSTANCE_RUN);
@@ -187,8 +223,10 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		forgetResources();resourceRuntime=null;resourceContext=null;resourceGeneration=-1;
 	}
 
-	private function forgetResources():Void {
+	private function forgetResources(lostGeneration:Bool=false):Void {
 		gxe.assets._internal.ResidencyCoordinator.forgetShaders(resourceRuntime,this);
+		gxe.assets._internal.ResidencyCoordinator.forgetGeometry(resourceRuntime,this);
+		geometryResidency.clear(lostGeneration);
 		// Context-loss handles may share numeric names with new objects: never delete them.
 		cpuVariants=[];gpuVariants=[];cpuShader=gpuShader=null;
 		vertexBuffer=indexBuffer=instanceBuffer=null;
@@ -237,6 +275,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		var projection = new ProjectionParameters();
 		projection.configure(context.width, context.height, view.camera);
 		if (!projection.valid) return;
+		geometryResidency.beginSubmission(gx.utils.TimeTools.nowSeconds());
+		gxe.assets._internal.ResidencyCoordinator.observeGeometry(context.runtime,this);
 
 		ensureResources();
 		ensureGpuResources();
@@ -647,9 +687,36 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		var indexData = mesh.indexData;
 		if (vertexData == null || indexData == null || vertexData.numVertices == 0 || indexData.numIndices == 0) return;
 
-		var vertexHandle = ensureGpuVertexHandle(vertexData);
-		var indexHandle = ensureGpuIndexHandle(indexData);
-		if (vertexHandle == null || indexHandle == null) return;
+		var vertexHandle:Basic3DVertexBufferHandle=null,indexHandle:Basic3DIndexBufferHandle=null;
+		try {
+			vertexHandle=ensureGpuVertexHandle(vertexData);indexHandle=ensureGpuIndexHandle(indexData);
+			drawGpuHandles(item,context,cameraView,projection,lighting,vertexHandle,indexHandle,instanceStart,instanceEnd);
+		} catch(error:Dynamic) {
+			if(gpuShader!=null && instancing!=null)clearInstanceAttributes(gpuShader);
+			clearGpuGeometryAttributes();releaseTransientGeometry(vertexHandle,indexHandle);throw error;
+		}
+		clearGpuGeometryAttributes();
+		releaseTransientGeometry(vertexHandle,indexHandle);
+	}
+
+	private function clearGpuGeometryAttributes():Void {
+		// GX may next use a shader with fewer inputs. Never leave enabled attributes
+		// referring to a draw-local buffer that is about to be deleted.
+		if(gpuShader==null)return;
+		if(gpuShader.gpuPositionLocation>=0)GL.disableVertexAttribArray(gpuShader.gpuPositionLocation);
+		if(gpuShader.gpuTexCoordLocation>=0)GL.disableVertexAttribArray(gpuShader.gpuTexCoordLocation);
+		if(gpuShader.gpuColorLocation>=0)GL.disableVertexAttribArray(gpuShader.gpuColorLocation);
+		if(gpuShader.gpuNormalLocation>=0)GL.disableVertexAttribArray(gpuShader.gpuNormalLocation);
+	}
+
+	private function releaseTransientGeometry(vertex:Basic3DVertexBufferHandle,index:Basic3DIndexBufferHandle):Void {
+		if(vertex!=null && vertex.transient && vertex.buffer!=null){GL.deleteBuffer(vertex.buffer);vertex.buffer=null;}
+		if(index!=null && index.transient && index.buffer!=null){GL.deleteBuffer(index.buffer);index.buffer=null;}
+	}
+
+	private function drawGpuHandles(item:View3DRenderItem,context:GPUContext,cameraView:Affine3D,projection:ProjectionParameters,lighting:LightingParameters,
+		vertexHandle:Basic3DVertexBufferHandle,indexHandle:Basic3DIndexBufferHandle,instanceStart:Int,instanceEnd:Int):Void {
+		var mesh=item.mesh,indexData=mesh.indexData;
 
 		var texture = mesh.material != null ? mesh.material.texture : null;
 		var binding=item.binding!=null ? item.binding : context.prepareTextureBinding(texture,textureBinding,textureArraysEnabled,true,mesh.material!=null && mesh.material.samplerState!=null && mesh.material.samplerState.repeat);
@@ -916,39 +983,49 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if (vertexData == null) return null;
 
 		var handle = gpuVertexHandles.get(vertexData);
-		if (handle == null)
-		{
-			handle = new Basic3DVertexBufferHandle();
-			handle.buffer = GL.createBuffer();
-			gpuVertexHandles.set(vertexData, handle);
-		}
-
 		var vertexFloatCount = vertexData.numVertices * vertexData.format.stride;
-		if (vertexFloatCount > handle.capacity)
-		{
-			handle.capacity = expandCapacity(handle.capacity, vertexFloatCount);
-			GL.bindBuffer(GL.ARRAY_BUFFER, handle.buffer);
-			#if (js && html5)
-			var capacityVertices = new Float32Array(handle.capacity);
-			GL.bufferDataWEBGL(GL.ARRAY_BUFFER, capacityVertices, GL.STATIC_DRAW);
-			#else
-			GL.bufferData(GL.ARRAY_BUFFER, handle.capacity * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
-			#end
-			handle.revision = -1;
-		}
+		var capacity=handle!=null && handle.capacity>=vertexFloatCount ? handle.capacity : expandCapacity(handle!=null ? handle.capacity : 0,vertexFloatCount);
+		var retained=geometryResidency.reserve(vertexData,capacity*4.0);
+		if(!retained){handle=null;capacity=vertexFloatCount;}
+		try {
+			if (handle == null)
+			{
+				handle = new Basic3DVertexBufferHandle();
+				handle.buffer = GL.createBuffer();
+				if(handle.buffer==null)throw new RenderError("Could not allocate 3D vertex buffer.");
+				handle.transient=!retained;
+				if(retained)gpuVertexHandles.set(vertexData, handle);
+			}
 
-		if (handle.revision != vertexData._revision || handle.uploadedFloatCount != vertexFloatCount)
-		{
-			var uploadVertices = vertexFloatCount == vertexData.rawData.length ? vertexData.rawData : vertexData.rawData.subarray(0, vertexFloatCount);
-			GL.bindBuffer(GL.ARRAY_BUFFER, handle.buffer);
-			#if (js && html5)
-			GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER, 0, uploadVertices);
-			#else
-			GL.bufferSubData(GL.ARRAY_BUFFER, 0, vertexFloatCount * Float32Array.BYTES_PER_ELEMENT, uploadVertices);
-			#end
-			handle.revision = vertexData._revision;
-			handle.uploadedFloatCount = vertexFloatCount;
-			if (activeStats != null) activeStats.recordUpload(vertexFloatCount * Float32Array.BYTES_PER_ELEMENT);
+			if (vertexFloatCount > handle.capacity)
+			{
+				GL.bindBuffer(GL.ARRAY_BUFFER, handle.buffer);
+				#if (js && html5)
+				var capacityVertices = new Float32Array(capacity);
+				GL.bufferDataWEBGL(GL.ARRAY_BUFFER, capacityVertices, GL.STATIC_DRAW);
+				#else
+				GL.bufferData(GL.ARRAY_BUFFER, capacity * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
+				#end
+				handle.capacity=capacity;
+				handle.revision = -1;
+			}
+
+			if (handle.revision != vertexData._revision || handle.uploadedFloatCount != vertexFloatCount)
+			{
+				var uploadVertices = vertexFloatCount == vertexData.rawData.length ? vertexData.rawData : vertexData.rawData.subarray(0, vertexFloatCount);
+				GL.bindBuffer(GL.ARRAY_BUFFER, handle.buffer);
+				#if (js && html5)
+				GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER, 0, uploadVertices);
+				#else
+				GL.bufferSubData(GL.ARRAY_BUFFER, 0, vertexFloatCount * Float32Array.BYTES_PER_ELEMENT, uploadVertices);
+				#end
+				handle.revision = vertexData._revision;
+				handle.uploadedFloatCount = vertexFloatCount;
+				if (activeStats != null) activeStats.recordUpload(vertexFloatCount * Float32Array.BYTES_PER_ELEMENT);
+			}
+		} catch(error:Dynamic) {
+			if(retained)geometryResidency.cancel(vertexData);else if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			throw error;
 		}
 
 		return handle;
@@ -959,38 +1036,48 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if (indexData == null) return null;
 
 		var handle = gpuIndexHandles.get(indexData);
-		if (handle == null)
-		{
-			handle = new Basic3DIndexBufferHandle();
-			handle.buffer = GL.createBuffer();
-			gpuIndexHandles.set(indexData, handle);
-		}
+		var capacity=handle!=null && handle.capacity>=indexData.numIndices ? handle.capacity : expandCapacity(handle!=null ? handle.capacity : 0,indexData.numIndices);
+		var retained=geometryResidency.reserve(indexData,capacity*2.0);
+		if(!retained){handle=null;capacity=indexData.numIndices;}
+		try {
+			if (handle == null)
+			{
+				handle = new Basic3DIndexBufferHandle();
+				handle.buffer = GL.createBuffer();
+				if(handle.buffer==null)throw new RenderError("Could not allocate 3D index buffer.");
+				handle.transient=!retained;
+				if(retained)gpuIndexHandles.set(indexData, handle);
+			}
 
-		if (indexData.numIndices > handle.capacity)
-		{
-			handle.capacity = expandCapacity(handle.capacity, indexData.numIndices);
-			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, handle.buffer);
-			#if (js && html5)
-			var capacityIndices = new UInt16Array(handle.capacity);
-			GL.bufferDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, capacityIndices, GL.STATIC_DRAW);
-			#else
-			GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, handle.capacity * UInt16Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
-			#end
-			handle.revision = -1;
-		}
+			if (indexData.numIndices > handle.capacity)
+			{
+				GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, handle.buffer);
+				#if (js && html5)
+				var capacityIndices = new UInt16Array(capacity);
+				GL.bufferDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, capacityIndices, GL.STATIC_DRAW);
+				#else
+				GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, capacity * UInt16Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
+				#end
+				handle.capacity=capacity;
+				handle.revision = -1;
+			}
 
-		if (handle.revision != indexData._revision || handle.uploadedIndexCount != indexData.numIndices)
-		{
-			var uploadIndices = indexData.numIndices == indexData.rawData.length ? indexData.rawData : indexData.rawData.subarray(0, indexData.numIndices);
-			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, handle.buffer);
-			#if (js && html5)
-			GL.bufferSubDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, 0, uploadIndices);
-			#else
-			GL.bufferSubData(GL.ELEMENT_ARRAY_BUFFER, 0, indexData.numIndices * UInt16Array.BYTES_PER_ELEMENT, uploadIndices);
-			#end
-			handle.revision = indexData._revision;
-			handle.uploadedIndexCount = indexData.numIndices;
-			if (activeStats != null) activeStats.recordUpload(indexData.numIndices * UInt16Array.BYTES_PER_ELEMENT);
+			if (handle.revision != indexData._revision || handle.uploadedIndexCount != indexData.numIndices)
+			{
+				var uploadIndices = indexData.numIndices == indexData.rawData.length ? indexData.rawData : indexData.rawData.subarray(0, indexData.numIndices);
+				GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, handle.buffer);
+				#if (js && html5)
+				GL.bufferSubDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, 0, uploadIndices);
+				#else
+				GL.bufferSubData(GL.ELEMENT_ARRAY_BUFFER, 0, indexData.numIndices * UInt16Array.BYTES_PER_ELEMENT, uploadIndices);
+				#end
+				handle.revision = indexData._revision;
+				handle.uploadedIndexCount = indexData.numIndices;
+				if (activeStats != null) activeStats.recordUpload(indexData.numIndices * UInt16Array.BYTES_PER_ELEMENT);
+			}
+		} catch(error:Dynamic) {
+			if(retained)geometryResidency.cancel(indexData);else if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			throw error;
 		}
 
 		return handle;
@@ -1226,6 +1313,7 @@ void main() {
 
 private class Basic3DVertexBufferHandle
 {
+	public var transient:Bool=false;
 	public var buffer:GLBuffer;
 	public var capacity:Int = 0;
 	public var revision:Int = -1;
@@ -1236,6 +1324,7 @@ private class Basic3DVertexBufferHandle
 
 private class Basic3DIndexBufferHandle
 {
+	public var transient:Bool=false;
 	public var buffer:GLBuffer;
 	public var capacity:Int = 0;
 	public var revision:Int = -1;

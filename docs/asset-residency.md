@@ -144,8 +144,54 @@ the renderer with its owning context current.
 The native lifecycle oracle checks real object deletion, bounded warmup and fresh
 uploads/pixels after explicit invalidation with old fixture resources discarded.
 This is not certification of physical driver loss or multi-window/device recovery.
-Broader driver budgeting and cache residency policy remain separate work. Vulkan is
+Broader driver scheduling and application-wide memory budgets remain separate work. Vulkan is
 not covered by this GL path.
+
+## 3D geometry residency
+
+`Basic3DRenderer.geometryCacheOptions` bounds retained vertex/index buffers by
+allocated capacity (64 MiB and 1024 buffers per renderer by default). Vertex and
+index sources each count once by object identity, so shared geometry is not charged
+once per mesh. Source arrays, renderer CPU staging, instance buffers, programs,
+render targets and driver overhead are not included. These are cache limits, not
+a total GPU-memory measurement or an application-wide VRAM budget.
+
+Retention uses an allocation-free-hit LRU. Admission charges power-of-two capacities,
+including growth, before allocating. The current scene submission pins buffers it
+has used; later admissions cannot delete a vertex buffer while its indices or another
+mesh in the same submission still need it. Admission eviction scans are shared across
+that submission and bounded by `maxScans` (64 by default).
+
+When an allocation cannot fit, the draw uses a temporary buffer instead of retaining
+it. Zero `maxBytes` or `maxBuffers` disables retention, not rendering. Temporary
+buffers use the required size and are released after the draw, including error paths.
+Vertex attributes and instancing divisors are cleared before releasing their backing
+and returning to GX. This prevents dangling enabled inputs from leaking into a later
+2D shader with fewer attributes. A working set that exceeds the cache will incur
+repeat uploads; increase the limits deliberately if sustained reuse warrants it.
+
+An existing engine coordinator registers geometry retirement independently of shader
+warmup opt-outs. It rotates one renderer through the same cleanup lane and CPU
+deadline used for texture retirement, including the cleanup floor on busy frames.
+`assets.options.maxGeometryCaches` bounds background registrations (32 by default).
+Unregistered renderers still enforce admission limits. Background cleanup retires
+idle buffers after `geometryCacheOptions.idleSeconds` (15 by default) and reconciles
+reduced limits; each invocation has the same scan bound and cooperative deadline.
+No background cache maintenance occurs during an explicit capture or an active render scope.
+
+Standalone renderers may call `maintainGeometryCache(runtime,now,deadline)` at a
+controlled safe boundary with their owning runtime current. Disabling engine asset
+residency removes background scheduling but does not remove renderer admission
+limits or dispose caller-owned renderers. Disposing or moving a renderer cancels its
+registration and releases live owned buffers. Context-generation changes drop cache
+metadata without deleting stale native names. Subsequent use re-uploads geometry
+even when source revisions have not changed; eviction never mutates source arrays.
+
+`geometryCacheStats` reports retained buffers/bytes, peak retained capacity, hits,
+misses, evictions, uncached admissions, scans and generation drops. The native oracle
+checks actual GL deletion, bounded capacities, fresh uploads, repeated temporary
+draws, instancing, source growth and surrounding 2D pixels. This is not certification
+of physical driver loss, all devices, or hitch-free uploads/deletion.
 
 ## Tests
 

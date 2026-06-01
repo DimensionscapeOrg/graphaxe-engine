@@ -81,6 +81,15 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var cleanupCursor:Int=0;
 	private var passDeadline:Float=0;
 	private var shaderWarmup=new ShaderWarmupQueue();
+	private var geometryMaintenance=new GeometryMaintenanceQueue();
+	public static function observeGeometry(runtime:GraphaxeRuntime,task:IGeometryCacheMaintenance):Void {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		if(owner!=null && owner.owners>0)owner.geometryMaintenance.observe(task,owner.options.maxGeometryCaches);
+	}
+	public static function forgetGeometry(runtime:GraphaxeRuntime,task:IGeometryCacheMaintenance):Void {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		if(owner!=null)owner.geometryMaintenance.remove(task);
+	}
 	/** Register only with an existing engine owner, never create policy from a draw. */
 	public static function observeShaders(runtime:GraphaxeRuntime,task:IShaderWarmupTask):Void {
 		var owner=runtime!=null ? runtimes.get(runtime) : null;
@@ -350,13 +359,14 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			var phaseDeadline=immediate ? deadline : Math.min(deadline,phaseStart+activeBudget/3000);
 			switch phase {
 				case 0:
-					stats.firstCleanupLane=cleanupCursor;cleanupCursor=(cleanupCursor+1)%3;
-					for(lane in 0...3) {
-						var laneDeadline=immediate ? deadline : Math.min(phaseDeadline,TimeTools.nowSeconds()+activeBudget/9000);
-						switch (stats.firstCleanupLane+lane)%3 {
+					stats.firstCleanupLane=cleanupCursor;cleanupCursor=(cleanupCursor+1)%4;
+					for(lane in 0...4) {
+						var laneDeadline=immediate ? deadline : Math.min(phaseDeadline,TimeTools.nowSeconds()+activeBudget/12000);
+						switch (stats.firstCleanupLane+lane)%4 {
 							case 0: if(maintainTrees(now,laneDeadline))changed=true;
 							case 1: if(maintainAliases(now,arraysSupported,laneDeadline,refresher))changed=true;
 							case 2: if(maintainFamilies(now,arraysSupported,laneDeadline))changed=true;
+							case 3: geometryMaintenance.advance(runtime,now,Math.min(laneDeadline,start+activeBudget/1000));
 						}
 					}
 					if(profile)stats.cleanupMilliseconds=(TimeTools.nowSeconds()-phaseStart)*1000;
@@ -403,6 +413,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		stats.benefitWindows=costModel.windows;stats.benefitEntries=costModel.entries;
 		if(changed && runtime!=null)runtime.painter.invalidateRetainedScene();
 		stats.queuedCandidates=pendingCount;stats.maintenancePasses++;
+		stats.geometryCaches=geometryMaintenance.length;
 		stats.shaderWarmupTasks=shaderWarmup.length;stats.shaderWarmupCompilations=shaderWarmup.compilations;
 		stats.shaderWarmupFailures=shaderWarmup.failures;stats.shaderWarmupDeferrals=shaderWarmup.deferrals;
 		stats.shaderWarmupMilliseconds=shaderWarmup.lastMilliseconds;
@@ -1126,6 +1137,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha;
 	}
 	private function close():Void {
+		geometryMaintenance.clear();stats.geometryCaches=0;
 		shaderWarmup.clear();stats.shaderWarmupTasks=0;
 		cancelMigration();cancelAllPreparations();cancelTreePreparation();costModel.clear(); stats.benefitWindows = stats.benefitEntries = 0;
 		for (group in aliases) { for(record in group.members.copy())retireAliasMember(group,record); disposeAliasGroup(group); }

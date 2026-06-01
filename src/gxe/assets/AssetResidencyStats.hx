@@ -37,6 +37,7 @@ class AssetResidencyStats {
 	public var shaderWarmupMilliseconds:Float=0;
 	public var estimatedShaderWarmupMilliseconds:Float=0;
 	public var lastShaderWarmupError:String;
+	public var geometryCaches:Int=0;
 	public var lastCpuCopyBytes:Int=0;
 	public var packingMilliseconds:Float=0;
 	public var publicationMilliseconds:Float=0;
@@ -69,7 +70,7 @@ class AssetResidencyStats {
 	public var estimatedUploadMillisecondsPerKiB:Float = 0;
 	/** First scheduler phase: 0 cleanup, 1 discovery/admission, 2 staged work/planning, 3 shader warmup. */
 	public var firstPhase:Int = 0;
-	/** Independent cleanup rotation: 0 trees, 1 aliases, 2 owned families; -1 if skipped. */
+	/** Cleanup rotation: 0 trees, 1 aliases, 2 owned families, 3 geometry caches; -1 if skipped. */
 	public var firstCleanupLane:Int = -1;
 	public var arraysAvailable:Bool = false;
 	public var texturePressureEvents:Int = 0;
