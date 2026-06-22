@@ -195,6 +195,22 @@ of physical driver loss, all devices, or hitch-free uploads/deletion.
 
 ## Tests
 
+`StatsProvider3D` counts actual `Basic3DRenderer` work during the main frame, including
+automatic `RENDER` preparation for offscreen/MSAA views and direct presentation.
+Both phases share one frame identity; a view's cached-texture presentation does not
+count as another 3D draw. Instancing still reports one draw and all mesh/triangle
+instances. Explicit `renderToTexture`/inline captures are excluded, including nested
+captures during preparation. The runtime's accounting boundary is separate from
+GPU-frame activation, so enabling statistics does not alter render-target lifecycle.
+Inactive providers allocate no collector; multiple providers share it. Frames without
+3D redraws show zero rather than replaying an older sample. Upload counts are actual
+transfers. CPU time is scoped renderer wall time, not GPU time; nested work durations
+are not independently additive.
+
+`RenderStats3DSmoke` covers collector sharing, sample freshness and formatting.
+`RenderStats3DGpuOracle` exercises cold/warm shared geometry, direct/offscreen/MSAA
+views, nested and failing captures, cached views, and preparation-error recovery.
+
 The `tests` folder includes focused policy smoke tests and native GPU oracles for
 source identity, permissions, stale placements, preparation, refresh, migration,
 cost evidence, recovery, dynamic text/theme producers, external bindings and model

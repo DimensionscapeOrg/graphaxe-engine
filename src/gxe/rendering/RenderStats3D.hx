@@ -27,9 +27,9 @@ class RenderStats3D {
 		var result = collectors.get(runtime);
 		if (result != null && --result.users == 0) collectors.remove(runtime);
 	}
-	/** Borrow a collector only for normal frame rendering; explicit captures are excluded. */
+	/** Include main-frame RENDER preparation and presentation, not explicit captures. */
 	public static inline function forRuntime(runtime:GraphaxeRuntime):RenderStats3D {
-		return runtime != null && runtime.__isRenderFrameActive() ? collectors.get(runtime) : null;
+		return runtime != null && runtime.__isMainRenderWorkActive() ? collectors.get(runtime) : null;
 	}
 	/** Lazy reset lets multiple renderers/views contribute once to the same frame. */
 	public function beginFrame(index:Int):Void {
