@@ -47,6 +47,8 @@ class AssetResidencyStats {
 	public var pendingTreePreparationBytes:Int=0;
 	public var preparationCapabilitySkips:Int=0;
 	public var allocationLimitSkips:Int=0;
+	/** Unchanged rejected array/tree plans skipped before simulation or page packing. */
+	public var candidateBackoffSkips:Int=0;
 	public var queuedCandidates:Int = 0;
 	public var lastDiscoveryScans:Int = 0;
 	public var lastCandidateScans:Int = 0;

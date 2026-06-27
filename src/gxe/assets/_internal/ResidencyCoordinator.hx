@@ -126,6 +126,10 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var treePma:Bool = false;
 	private var candidates:Map<String, Array<ResidencyRecord>> = new Map();
 	private var candidateKeys:Array<String> = [];
+	private var arrayRejections:Map<String,AdmissionRejection> = new Map();
+	private var treeRejections:Array<AdmissionRejection> = [null,null];
+	private var admissionPolicy:AdmissionPolicy;
+	private var admissionRevision:Int=0;
 
 	public static function acquire(runtime:GraphaxeRuntime, options:gxe.assets.AssetResidencyOptions):ResidencyCoordinator {
 		var result = runtimes.get(runtime);
@@ -436,6 +440,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		resourceContext=context;resourceGeneration=generation;
 		if(!reset)return;
 		stats.contextResets++;
+		arrayRejections=new Map();treeRejections=[null,null];admissionPolicy=null;
 		shaderWarmup.clear();
 		cancelMigration();cancelAllPreparations();cancelTreePreparation();
 		costModel.clear();stats.benefitWindows=stats.benefitEntries=0;
@@ -546,11 +551,30 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		}
 	}
 	private function admitCandidates(now:Float,arraysSupported:Bool,maxTextureSize:Int,preparer:ITextureArrayPreparationContext,deadline:Float):Bool {
+		// One scalar policy comparison per pass. Snapshot allocations occur only on change.
+		if(admissionPolicy==null || !admissionPolicy.matches(this,arraysSupported,maxTextureSize,preparer)) {
+			admissionPolicy=new AdmissionPolicy(this,arraysSupported,maxTextureSize,preparer);admissionRevision++;
+		}
 		var changed=false,scanned=0,limit=Std.int(Math.min(candidateKeys.length,options.maxScanPerFrame));
 		while (scanned++ < limit && candidateKeys.length > 0 && TimeTools.nowSeconds() < deadline) {
 			stats.lastCandidateScans++;
 			if (candidateCursor >= candidateKeys.length) candidateCursor = 0;
 			var key = candidateKeys[candidateCursor], peers = candidates.get(key);
+			var cached=arrayRejections.get(key);
+			// A whole unchanged negative cohort grants nothing. Avoid repeated evidence
+			// walks as well as simulation; tree fallback still performs its own validation.
+			if(arraysSupported && cached!=null && admissionPolicy.evidenceRevision==costModel.revision
+				&& cached.matches(peers,peers.length,now,admissionRevision,true)) {
+				var live=true;
+				for(record in peers)if(!record.queued || record.preparing || now<record.retryAfter || record.group!=null
+					|| record.treeGroup!=null || record.aliasGroup!=null || !unassigned(record.data)
+					|| now-record.lastSeen>=options.idleSeconds){live=false;break;}
+				if(live) {
+					stats.candidateBackoffSkips++;
+					if(cached.treeFallback){treePreferred.set(key,true);treePreferredKeys.push(key);}
+					candidateCursor++;continue;
+				}
+			}
 			var index = peers.length;
 			while (index-- > 0) {
 				var record = peers[index];
@@ -564,13 +588,23 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				var count = Std.int(Math.min(peers.length, options.maxLayersPerFamily));
 				count = Std.int(Math.min(count, Math.floor((options.maxResidentBytes - stats.residentBytes) / bytes)));
 				if (count >= 2 && peers[0].data.width <= maxTextureSize && peers[0].data.height <= maxTextureSize) {
-					if (!estimate(peers.slice(0,count),bytes*count,bytes*count,true).accepted) { treePreferred.set(key,true); treePreferredKeys.push(key); }
-					else if(bytes*count>options.maxAllocationBytes)stats.allocationLimitSkips++;
-					else if(preparer==null)stats.preparationCapabilitySkips++;
-					else if(pendingTree==null && migration==null)startPreparation(peers,count,bytes,preparer);
+					var rejected=arrayRejections.get(key),treeFallback=false;
+					if(rejected!=null && admissionPolicy.evidenceRevision==costModel.revision && rejected.matches(peers,count,now,admissionRevision,true)) {
+						stats.candidateBackoffSkips++;treeFallback=rejected.treeFallback;
+					} else {
+						arrayRejections.remove(key);
+						var denied=false;
+						if (!estimate(peers.slice(0,count),bytes*count,bytes*count,true).accepted) { treeFallback=true;denied=true; }
+						else if(bytes*count>options.maxAllocationBytes){stats.allocationLimitSkips++;denied=true;}
+						else if(preparer==null){stats.preparationCapabilitySkips++;denied=true;}
+						else if(pendingTree==null && migration==null)startPreparation(peers,count,bytes,preparer);
+						if(denied && options.rejectedCandidateRetrySeconds>0)
+							arrayRejections.set(key,new AdmissionRejection(peers,count,now+options.rejectedCandidateRetrySeconds,admissionRevision,treeFallback));
+					}
+					if(treeFallback){treePreferred.set(key,true);treePreferredKeys.push(key);}
 				}
 			}
-			if (peers.length == 0) { candidates.remove(key); candidateKeys.splice(candidateCursor, 1); }
+			if (peers.length == 0) { candidates.remove(key); arrayRejections.remove(key); candidateKeys.splice(candidateCursor, 1); }
 			else candidateCursor++;
 		}
 		if (TimeTools.nowSeconds() < deadline && promoteTree(arraysSupported,maxTextureSize,deadline)) changed=true;
@@ -827,11 +861,25 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 					&& record.data.width+2<=maxPage && record.data.height+2<=maxPage) pool.push(record);
 			}
 		}
-		if (pool.length<2) return false;
-		if(texturePreparer==null){stats.preparationCapabilitySkips++;return false;}
+		var lane=treePma ? 1 : 0,rejected=treeRejections[lane];
+		if (pool.length<2) {treeRejections[lane]=null;return false;}
+		var resumeSize=32;
+		if(rejected!=null && admissionPolicy.evidenceRevision==costModel.revision && rejected.matches(pool,pool.length,time,admissionRevision,false)) {
+			stats.candidateBackoffSkips++;
+			if(rejected.treeComplete)return false;
+			resumeSize=rejected.nextTreeSize;
+		} else {
+			rejected=null;treeRejections[lane]=null;
+		}
+		if(texturePreparer==null){
+			stats.preparationCapabilitySkips++;
+			if(options.rejectedCandidateRetrySeconds>0)treeRejections[lane]=new AdmissionRejection(pool,pool.length,
+				time+options.rejectedCandidateRetrySeconds,admissionRevision,false);
+			return false;
+		}
 		pool.sort(function(a,b) return b.data.height-a.data.height);
 		var pma=treePma;
-		var size=32, selected:Array<ResidencyRecord>=[];
+		var size=resumeSize, selected:Array<ResidencyRecord>=[];
 		var budget=Std.int(Math.min(options.maxAllocationBytes,options.maxResidentBytes-stats.residentBytes));
 		while(size<=options.maxTreePageSize && size<=maxSize && size*size*4<=budget && TimeTools.nowSeconds()<deadline) {
 			var packer=new ShelfAtlasPacker(size,size); selected=[]; var area=0;
@@ -847,7 +895,19 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			}
 			selected=[]; size*=2;
 		}
-		if(selected.length<2) return false;
+		if(selected.length<2) {
+			var complete=size>options.maxTreePageSize || size>maxSize || size*size*4>budget;
+			// Preserve only fully evaluated negative page sizes. An interrupted search
+			// resumes at the first unchecked size instead of restarting or rejecting it.
+			if(options.rejectedCandidateRetrySeconds>0 && (size>resumeSize || complete)) {
+				if(rejected==null)rejected=new AdmissionRejection(pool,pool.length,time+options.rejectedCandidateRetrySeconds,admissionRevision,false);
+				rejected.nextTreeSize=size;rejected.treeComplete=complete;
+				if(complete)rejected.retryAt=time+options.rejectedCandidateRetrySeconds;
+				treeRejections[lane]=rejected;
+			}
+			return false;
+		}
+		treeRejections[lane]=null;
 		var group=new ResidencyTree(null,size*size*4,pma);group.members=selected;group.size=size;group.context=texturePreparer;
 		for(record in selected) {
 			record.width=record.data.width;record.height=record.data.height;record.revision=record.data.contentRevision;record.pixels=record.data.pixels;
@@ -1146,6 +1206,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		trees=[];
 		for (group in families) group.family.dispose();
 		families = []; records = []; byData = new ObjectMap(); candidates = new Map(); candidateKeys = [];
+		arrayRejections=new Map();treeRejections=[null,null];admissionPolicy=null;
 		bindingFamilies=new ObjectMap();bindingPages=new ObjectMap();
 		resourceContext=null;resourceGeneration=0;
 		pendingCount = 0;
@@ -1157,6 +1218,81 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			if(runtime.workObserver==this)runtime.workObserver=previousWork;
 			runtimes.remove(runtime);
 		}
+	}
+}
+
+/** One last rejected proposal per live candidate key, plus two mixed-tree PMA pools.
+ * No accepted decisions are cached. Source snapshots are allocated only on rejection.
+ */
+private class AdmissionRejection {
+	public var treeFallback(default,null):Bool;
+	public var retryAt:Float;
+	public var nextTreeSize:Int=32;
+	public var treeComplete:Bool=true;
+	final revision:Int;
+	final members:Array<ResidencyRecord>;
+	final sources=new ObjectMap<TextureData,AdmissionSource>();
+	public function new(peers:Array<ResidencyRecord>,count:Int,retryAt:Float,revision:Int,treeFallback:Bool) {
+		this.retryAt=retryAt;this.revision=revision;this.treeFallback=treeFallback;members=peers.slice(0,count);
+		for(record in members)sources.set(record.data,new AdmissionSource(record.data));
+	}
+	public function matches(peers:Array<ResidencyRecord>,count:Int,now:Float,revision:Int,ordered:Bool):Bool {
+		if(now>=retryAt || this.revision!=revision || count!=members.length)return false;
+		for(i in 0...count) {
+			var record=peers[i];
+			if(ordered && members[i]!=record)return false;
+			var source=sources.get(record.data);
+			if(source==null || !source.matches(record.data))return false;
+		}
+		return true;
+	}
+}
+private class AdmissionSource {
+	final width:Int;final height:Int;final revision:Int;final pma:Bool;
+	final family:TextureArrayFamily;final layer:Int;final consent:Bool;final automatic:Bool;
+	final pixels:haxe.io.Bytes;
+	public function new(data:TextureData) {
+		width=data.width;height=data.height;revision=data.contentRevision;pma=data.premultipliedAlpha;
+		family=data.arrayFamily;layer=data.arrayFamilyLayer;consent=data.allowFamilyPlacement;
+		automatic=data.automaticBatching;pixels=data.pixels;
+	}
+	public function matches(data:TextureData):Bool return !data.disposed && width==data.width && height==data.height
+		&& revision==data.contentRevision && pma==data.premultipliedAlpha && family==data.arrayFamily && layer==data.arrayFamilyLayer
+		&& consent==data.allowFamilyPlacement && automatic==data.automaticBatching && pixels==data.pixels;
+}
+/** Shared invalidation stamp; comparisons allocate no per-pass option keys or member lists. */
+@:access(gxe.assets._internal.ResidencyCoordinator)
+private class AdmissionPolicy {
+	final options:gxe.assets.AssetResidencyOptions=new gxe.assets.AssetResidencyOptions();
+	final arrays:Bool;final maxSize:Int;final preparer:Dynamic;final treePreparer:Dynamic;
+	final context:Dynamic;final generation:Int;final residentBytes:Int;
+	public final evidenceRevision:Int;
+	final pressure:Null<Int>;
+	public function new(owner:ResidencyCoordinator,arrays:Bool,maxSize:Int,preparer:Dynamic) {
+		this.arrays=arrays;this.maxSize=maxSize;this.preparer=preparer;treePreparer=owner.texturePreparer;
+		context=owner.resourceContext;generation=owner.resourceGeneration;residentBytes=owner.stats.residentBytes;
+		evidenceRevision=owner.costModel.revision;pressure=owner.memoryPressureBytes;
+		var value=owner.options;
+		options.maxLayersPerFamily=value.maxLayersPerFamily;options.maxAllocationBytes=value.maxAllocationBytes;
+		options.maxResidentBytes=value.maxResidentBytes;options.maxTreePageSize=value.maxTreePageSize;
+		options.minimumTreeOccupancy=value.minimumTreeOccupancy;options.requireBatchBenefitEvidence=value.requireBatchBenefitEvidence;
+		options.minimumBenefitFrames=value.minimumBenefitFrames;options.benefitEvidenceSeconds=value.benefitEvidenceSeconds;
+		options.benefitHorizonFrames=value.benefitHorizonFrames;options.benefitBytesPerDraw=value.benefitBytesPerDraw;
+		options.minimumBenefitCostRatio=value.minimumBenefitCostRatio;options.rejectedCandidateRetrySeconds=value.rejectedCandidateRetrySeconds;
+		options.minimumAgeSeconds=value.minimumAgeSeconds;options.minimumUsedFrames=value.minimumUsedFrames;
+	}
+	public function matches(owner:ResidencyCoordinator,arrays:Bool,maxSize:Int,preparer:Dynamic):Bool {
+		var value=owner.options;
+		return this.arrays==arrays && this.maxSize==maxSize && this.preparer==preparer && treePreparer==owner.texturePreparer
+			&& context==owner.resourceContext && generation==owner.resourceGeneration && residentBytes==owner.stats.residentBytes
+			&& evidenceRevision==owner.costModel.revision && pressure==owner.memoryPressureBytes
+			&& options.maxLayersPerFamily==value.maxLayersPerFamily && options.maxAllocationBytes==value.maxAllocationBytes
+			&& options.maxResidentBytes==value.maxResidentBytes && options.maxTreePageSize==value.maxTreePageSize
+			&& options.minimumTreeOccupancy==value.minimumTreeOccupancy && options.requireBatchBenefitEvidence==value.requireBatchBenefitEvidence
+			&& options.minimumBenefitFrames==value.minimumBenefitFrames && options.benefitEvidenceSeconds==value.benefitEvidenceSeconds
+			&& options.benefitHorizonFrames==value.benefitHorizonFrames && options.benefitBytesPerDraw==value.benefitBytesPerDraw
+			&& options.minimumBenefitCostRatio==value.minimumBenefitCostRatio && options.rejectedCandidateRetrySeconds==value.rejectedCandidateRetrySeconds
+			&& options.minimumAgeSeconds==value.minimumAgeSeconds && options.minimumUsedFrames==value.minimumUsedFrames;
 	}
 }
 

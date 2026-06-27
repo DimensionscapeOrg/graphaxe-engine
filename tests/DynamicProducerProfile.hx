@@ -27,18 +27,19 @@ import gxe.assets._internal.ResidencyCoordinator;
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gxe.assets._internal.ResidencyCoordinator)
 class DynamicProducerProfile {
-	public static function run(runtime:GraphaxeRuntime):Dynamic {
+	public static function run(runtime:GraphaxeRuntime,backoff:Bool=true):Dynamic {
 		if(runtime.isRenderScopeActive())throw "Dynamic producer profile requires a safe render boundary";
 		var workloads:Array<Dynamic>=[];
 		for(kind in ["hud_chat", "gallery_arrays", "gallery_cpu_tree"])
-			workloads.push(runWorkload(runtime,kind));
+			workloads.push(runWorkload(runtime,kind,backoff));
 		var success=true;for(workload in workloads)if(!workload.success)success=false;
 		return {success:success,clock:"synthetic 60 Hz lifetimes; native CPU wall timings",
 			gpuTiming:false,liveFrameHeadroom:false,sharedGlyphCache:true,
-			cpuTreePolicyOnly:true,workloads:workloads};
+			cpuTreePolicyOnly:true,candidateBackoffEnabled:backoff,workloads:workloads};
 	}
-	static function runWorkload(runtime:GraphaxeRuntime,kind:String):Dynamic {
+	static function runWorkload(runtime:GraphaxeRuntime,kind:String,backoff:Bool):Dynamic {
 		var options=new AssetResidencyOptions();options.profileTimings=true;
+		if(!backoff)options.rejectedCandidateRetrySeconds=0;
 		var manager=new ResidencyCoordinator(options),context=runtime.context,painter=new Painter(),root=new Sprite();
 		painter.textureUsageObserver=manager;
 		var width=384,height=256,target=runtime.createRenderTexture(width,height,true,false,1),transform=new Matrix();
@@ -130,6 +131,7 @@ class DynamicProducerProfile {
 			pressureEvents:stats.texturePressureEvents,pendingRefreshes:stats.pendingRefreshes,
 			tracked:stats.tracked,benefitWindows:stats.benefitWindows,evidenceRejected:stats.evidenceRejected,costRejected:stats.costRejected,
 			allocationLimitSkips:stats.allocationLimitSkips,deadlineExceededPasses:stats.deadlineExceededPasses,
+			candidateBackoffSkips:stats.candidateBackoffSkips,
 			maxAllocationMilliseconds:stats.maxAllocationMilliseconds,maxUploadMilliseconds:stats.maxUploadCallMilliseconds,
 			maintenance:maintenance.summary(),activeMaintenance:active.summary(),drawCpu:drawCpu.summary(),mutations:mutationCpu.summary()};
 		root.removeChildren(0,-1,true);

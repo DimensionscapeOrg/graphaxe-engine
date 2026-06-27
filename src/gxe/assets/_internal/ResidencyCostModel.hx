@@ -9,6 +9,8 @@ import gxe.assets.AssetResidencyOptions;
 class ResidencyCostModel {
 	public var windows(default, null):Int = 0;
 	public var entries(default, null):Int = 0;
+	/** Structural/confirmation changes, not ordinary repeated observations or frequency drift. */
+	public var revision(default, null):Int = 0;
 	private var options:AssetResidencyOptions;
 	private var samples:Array<BenefitWindow> = [];
 	private var keys:Map<String,BenefitWindow> = new Map();
@@ -55,14 +57,17 @@ class ResidencyCostModel {
 			// Unknown modes/selector constraints are deferred, never assumed cheap.
 			if (simulate(sample,null,false) != breaks+1) return false;
 			while (samples.length >= options.maxBenefitWindows || entries+sources.length > options.maxBenefitEntries) remove(samples[0]);
-			keys.set(key,sample); samples.push(sample); windows++; entries += sources.length;
+			keys.set(key,sample); samples.push(sample); windows++; entries += sources.length; revision++;
 			var seen = new ObjectMap<TextureData,Bool>();
 			for (data in sources) if (!seen.exists(data)) {
 				seen.set(data,true); var adjacent = byData.get(data);
 				if (adjacent == null) { adjacent = []; byData.set(data,adjacent); }
 				adjacent.push(sample);
 			}
-		} else if (sample.lastFrame != frame) sample.usedFrames++;
+		} else if (sample.lastFrame != frame) {
+			sample.usedFrames++;
+			if(sample.usedFrames==options.minimumBenefitFrames)revision++;
+		}
 		sample.lastFrame = frame; sample.lastTime = time; return true;
 	}
 	/** Capability loss/change cannot spend evidence collected for another transport. */
@@ -73,7 +78,11 @@ class ResidencyCostModel {
 	public function replay(isUsed:TextureData->Bool):Void {
 		for (sample in samples) if (sample.lastFrame == frame-1 && valid(sample)) {
 			var used = true; for (entry in sample.sequence) if (!isUsed(entry.data)) { used = false; break; }
-			if (used) { sample.usedFrames++; sample.lastFrame = frame; sample.lastTime = time; }
+			if (used) {
+				sample.usedFrames++;
+				if(sample.usedFrames==options.minimumBenefitFrames)revision++;
+				sample.lastFrame = frame; sample.lastTime = time;
+			}
 		}
 	}
 	public function hasBenefit(data:TextureData):Bool {
@@ -108,13 +117,16 @@ class ResidencyCostModel {
 		return {accepted:(saved > 0 && ratio >= options.minimumBenefitCostRatio) || compact,savedDraws:saved,ratio:ratio,bytes:bytes};
 	}
 	private function valid(sample:BenefitWindow):Bool {
+		if(sample.invalidated)return false;
 		if (time-sample.lastTime > options.benefitEvidenceSeconds) return false;
 		for (entry in sample.sequence) {
 			var data = entry.data;
 			if (data.disposed || data.automaticBatching != entry.automatic || data.contentRevision != entry.revision
 				|| data.width != entry.width || data.height != entry.height || data.premultipliedAlpha != entry.pma
 				|| data.arrayFamily != entry.family || data.arrayFamilyLayer != entry.layer || data.allowFamilyPlacement != entry.consent
-				|| unit(data,sample.capabilities,sample.instanceLimit>0) != entry.unit) return false;
+				|| unit(data,sample.capabilities,sample.instanceLimit>0) != entry.unit) {
+				sample.invalidated=true;revision++;return false;
+			}
 		}
 		return true;
 	}
@@ -166,17 +178,19 @@ class ResidencyCostModel {
 		return draws;
 	}
 	private function remove(sample:BenefitWindow):Void {
+		revision++;
 		samples.remove(sample); keys.remove(sample.key); windows--; entries -= sample.sequence.length;
 		for (entry in sample.sequence) {
 			var adjacent = byData.get(entry.data);
 			if (adjacent != null) { adjacent.remove(sample); if (adjacent.length == 0) byData.remove(entry.data); }
 		}
 	}
-	public function clear():Void { samples = []; keys = new Map(); byData = new ObjectMap(); windows = entries = 0; contextKey = null; }
+	public function clear():Void { revision++; samples = []; keys = new Map(); byData = new ObjectMap(); windows = entries = 0; contextKey = null; }
 }
 
 typedef ResidencyEstimate = {accepted:Bool,savedDraws:Float,ratio:Float,bytes:Int};
 private class BenefitWindow {
+	public var invalidated:Bool=false;
 	public var key:String;
 	public var sequence:Array<BenefitEntry>;
 	public var capacity:Int;

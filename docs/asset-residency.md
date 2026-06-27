@@ -29,6 +29,26 @@ ceilings and atomic publication. Paced maintenance additionally applies CPU-copy
 upload and cooperative CPU budgets, measured main-frame headroom and staged upload
 feedback. Work rotates among independent members/phases to avoid starvation.
 
+`assets.options.rejectedCandidateRetrySeconds` defaults to one second. Unchanged
+rejected array proposals skip cost simulation; rejected mixed-tree pools skip page
+packing and simulation. Source identity/revision/pixels, dimensions, producer consent
+or membership changes invalidate the snapshot. New/removed/invalidated ordered draw
+evidence, confirmation thresholds, renderer/adapter capabilities, context generations,
+managed memory availability and admission-policy changes bypass the interval. Gradual
+frequency changes are reconsidered on the bounded periodic retry. Set the interval
+to zero to disable backoff for comparison. Immediate promotion still honors rejection
+policy and never bypasses allocation or ownership constraints.
+
+Only negative decisions are cached: one last proposal per live array candidate key
+and one mixed-tree pool per premultiplication class. They share the bounded candidate
+queues; removed keys, empty pools, context reset and coordinator close drop snapshots.
+Deadline-interrupted tree searches preserve only fully evaluated negative sizes and
+resume at the first unchecked page size; they never reject the whole pool. A cost-rejected array
+continues to offer its candidates to the independent tree fallback during backoff.
+`candidateBackoffSkips` counts avoided plans; allocation/cost rejection counters count
+actual reevaluations, not every skipped frame. These remain policy diagnostics, not
+measured GPU savings.
+
 New arrays and mixed-size tree pages prepare before publication. Updates invalidate
 affected placements immediately; original sources remain available while the
 existing staged preparation/refresh adapters finish complete replacements. Raw
@@ -217,3 +237,6 @@ cost evidence, recovery, dynamic text/theme producers, external bindings and mod
 instancing. Native pixel oracles compare against original unbatched sources and
 check actual draw/upload counts. Controlled fallback fixtures are not certifications
 of unsupported hardware, browser/mobile drivers or representative live FPS.
+
+`AdmissionBackoffSmoke` covers periodic retry, source/cohort changes, budget and
+context invalidation, unavailable adapters, independent tree fallback and opt-out.

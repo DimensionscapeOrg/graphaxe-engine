@@ -30,6 +30,10 @@ class AssetResidencyOptions {
 	public var minimumCompactionCostRatio:Float = 0.5;
 	/** Retry failed/cancelled opportunistic preparation without a per-frame allocation storm. */
 	public var preparationRetrySeconds:Float = 1;
+	/** Recheck unchanged rejected admission plans at most once per interval; zero disables backoff.
+	 * Relevant source/evidence/capability/budget changes bypass the interval.
+	 */
+	public var rejectedCandidateRetrySeconds:Float = 1;
 	/** Frozen mixed-size CPU tree pages; tiny/low-occupancy cohorts remain standalone. */
 	public var maxTreePageSize:Int = 256;
 	public var minimumTreeOccupancy:Float = 0.25;
@@ -80,6 +84,7 @@ class AssetResidencyOptions {
 			|| !Math.isFinite(minimumMigrationAgeSeconds) || minimumMigrationAgeSeconds<0 || maxMigrationMembers<1 || maxMigrationMembers>2048 || minimumCompactionBytes<1
 			|| !Math.isFinite(minimumCompactionCostRatio) || minimumCompactionCostRatio<=0
 			|| !Math.isFinite(preparationRetrySeconds) || preparationRetrySeconds<=0
+			|| !Math.isFinite(rejectedCandidateRetrySeconds) || rejectedCandidateRetrySeconds<0
 			|| maxTreePageSize < 32 || maxTreePageSize > 4096 || (maxTreePageSize & (maxTreePageSize-1)) != 0
 			|| !Math.isFinite(minimumTreeOccupancy) || minimumTreeOccupancy <= 0 || minimumTreeOccupancy > 1
 			|| maxPromotionBytesPerFrame < 1 || maxResidentBytes < 1 || maxAllocationBytes < 1 || maxCpuCopyBytesPerFrame < 1
