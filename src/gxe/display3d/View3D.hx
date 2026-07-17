@@ -53,6 +53,7 @@ class View3D extends RenderView
 		_renderer = renderer != null ? renderer : new Basic3DRenderer();
 		ownsRenderer=renderer==null;
 		renderCallback = renderSceneToSurface;
+		managedRenderState = true;
 	}
 
 	/**
@@ -121,6 +122,14 @@ class View3D extends RenderView
 	{
 		updateDisplaySurfaceTextures(stage3D, context != null ? context.runtime : null);
 		if (_renderer != null) _renderer.render(this, context);
+	}
+	/** Only the unmodified built-in renderer/callback participates automatically.
+	 * Subclasses and replacement callbacks retain the external-renderer boundary.
+	 */
+	@:dox(hide)
+	public override function __usesManagedRenderState():Bool {
+		return super.__usesManagedRenderState() && _renderer != null && Type.getClass(_renderer) == Basic3DRenderer
+			&& Reflect.compareMethods(renderCallback,renderSceneToSurface);
 	}
 
 	private function updateDisplaySurfaceTextures(node:DisplayObject3D, runtime:GraphaxeRuntime):Void

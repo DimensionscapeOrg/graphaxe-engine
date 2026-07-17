@@ -53,6 +53,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private var textureBinding=new TextureBinding();
 	private var vertexBuffer:GLBuffer;
 	private var indexBuffer:GLBuffer;
+	private var cpuAttributesActive:Bool = false;
 	/** Opt out of array sampling without changing source ownership or residency policy. */
 	public var textureArraysEnabled:Bool=true;
 	/** Batch only adjacent compatible opaque meshes sharing the same geometry buffers. */
@@ -255,12 +256,21 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		try {
 			renderScene(view, context);
 		} catch (error:Dynamic) {
+			clearCpuGeometryAttributes();
 			if (stats != null) stats.recordCpu(gx.utils.TimeTools.nowMicroseconds() - startUs);
 			activeStats = previousStats;
 			throw error;
 		}
+		clearCpuGeometryAttributes();
 		if (stats != null) stats.recordCpu(gx.utils.TimeTools.nowMicroseconds() - startUs);
 		activeStats = previousStats;
+	}
+	private function clearCpuGeometryAttributes():Void {
+		if (!cpuAttributesActive || cpuShader == null) return;
+		if (cpuShader.positionLocation >= 0) GL.disableVertexAttribArray(cpuShader.positionLocation);
+		if (cpuShader.texCoordLocation >= 0) GL.disableVertexAttribArray(cpuShader.texCoordLocation);
+		if (cpuShader.colorLocation >= 0) GL.disableVertexAttribArray(cpuShader.colorLocation);
+		cpuAttributesActive = false;
 	}
 
 	private function renderScene(view:View3D, context:GPUContext):Void
@@ -636,6 +646,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		uploadBuffer(GL.ELEMENT_ARRAY_BUFFER, indexUpload, GL.DYNAMIC_DRAW);
 		if (activeStats != null) activeStats.recordUpload(vertexFloatCount * Float32Array.BYTES_PER_ELEMENT + indexData.numIndices * UInt16Array.BYTES_PER_ELEMENT);
 
+		cpuAttributesActive = true;
 		GL.enableVertexAttribArray(cpuShader.positionLocation);
 		GL.enableVertexAttribArray(cpuShader.texCoordLocation);
 		GL.enableVertexAttribArray(cpuShader.colorLocation);
