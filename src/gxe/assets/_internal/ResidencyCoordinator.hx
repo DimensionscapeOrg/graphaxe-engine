@@ -82,6 +82,19 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var passDeadline:Float=0;
 	private var shaderWarmup=new ShaderWarmupQueue();
 	private var geometryMaintenance=new GeometryMaintenanceQueue();
+	private var memorySources:Array<gxe.assets.IAssetMemorySource>=[];
+	private var memorySourceSet:ObjectMap<gxe.assets.IAssetMemorySource,Bool>=new ObjectMap();
+	public static function observeMemory(runtime:GraphaxeRuntime,source:gxe.assets.IAssetMemorySource):Void {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		if(owner!=null && owner.owners>0 && source!=null && !owner.memorySourceSet.exists(source)
+			&& owner.memorySources.length<owner.options.maxMemorySources) {
+			owner.memorySources.push(source);owner.memorySourceSet.set(source,true);
+		}
+	}
+	public static function forgetMemory(runtime:GraphaxeRuntime,source:gxe.assets.IAssetMemorySource):Void {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		if(owner!=null){owner.memorySources.remove(source);owner.memorySourceSet.remove(source);}
+	}
 	public static function observeGeometry(runtime:GraphaxeRuntime,task:IGeometryCacheMaintenance):Void {
 		var owner=runtime!=null ? runtimes.get(runtime) : null;
 		if(owner!=null && owner.owners>0)owner.geometryMaintenance.observe(task,owner.options.maxGeometryCaches);
@@ -154,7 +167,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		this.options = options; options.validate(); costModel = new ResidencyCostModel(options);
 	}
 	/** On-demand only. Includes current originals, authored families and unpublished work. */
-	public function inspectMemory(context:RenderContext):gxe.assets.AssetResidencyMemoryStats {
+	public function inspectMemory(context:RenderContext,?rendererCollector:gxe.assets.AssetMemoryCollector):gxe.assets.AssetResidencyMemoryStats {
 		var collector=new ResidencyMemoryCollector(context);
 		for(record in records) {collector.source(record.data);collector.sourcePixels(record.pixels);}
 		if(migration!=null)for(member in migration.members)collector.sourcePixels(member.pixels);
@@ -183,6 +196,9 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		collector.result.reservedManagedBytes=stats.residentBytes;
 		collector.result.peakReservedManagedBytes=stats.peakReservedBytes;
 		collector.result.reservedTemporaryBytes=stats.pendingPreparationBytes+stats.pendingTreePreparationBytes+stats.pendingMigrationBytes;
+		if(rendererCollector==null)rendererCollector=new gxe.assets.AssetMemoryCollector();
+		for(source in memorySources)rendererCollector.collect(runtime,source);
+		collector.result.renderers=rendererCollector.result;
 		return collector.result;
 	}
 	private function reserveBytes(bytes:Int):Void {
@@ -1197,6 +1213,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha;
 	}
 	private function close():Void {
+		memorySources.resize(0);memorySourceSet=new ObjectMap();
 		geometryMaintenance.clear();stats.geometryCaches=0;
 		shaderWarmup.clear();stats.shaderWarmupTasks=0;
 		cancelMigration();cancelAllPreparations();cancelTreePreparation();costModel.clear(); stats.benefitWindows = stats.benefitEntries = 0;

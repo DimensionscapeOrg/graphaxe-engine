@@ -47,9 +47,12 @@ class AssetResidency {
 	/** Explicit resource scan for diagnostics, not intended as a per-frame HUD getter.
 	 * This context's raw allocations are available even when automatic promotion is disabled.
 	 */
-	public function inspectMemory():AssetResidencyMemoryStats {
+	public function inspectMemory(?sources:Array<IAssetMemorySource>):AssetResidencyMemoryStats {
 		var context=runtime!=null ? runtime.context : null;
-		return coordinator!=null ? coordinator.inspectMemory(context) : new gxe.assets._internal.ResidencyMemoryCollector(context).result;
+		var collector=new AssetMemoryCollector();
+		var result=coordinator!=null ? coordinator.inspectMemory(context,collector) : new gxe.assets._internal.ResidencyMemoryCollector(context).result;
+		if(sources!=null)for(source in sources)collector.collect(runtime,source);
+		result.renderers=collector.result;return result;
 	}
 	@:allow(gxe.game.Engine)
 	@:allow(gxe.game.GameApplication)

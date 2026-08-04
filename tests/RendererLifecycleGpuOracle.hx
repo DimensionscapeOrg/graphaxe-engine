@@ -68,6 +68,9 @@ class RendererLifecycleGpuOracle {
 			GL.deleteBuffer(renderer.vertexBuffer);GL.deleteBuffer(renderer.indexBuffer);GL.deleteBuffer(renderer.instanceBuffer);
 			runtime.invalidateContext();
 			check(signal.getTextureGeneration()!=generation,"Runtime reset advances the same adapter's generation");
+			var lost=new gxe.assets.AssetMemoryCollector();lost.collect(runtime,renderer);
+			check(lost.result.gpuBuffers==0 && lost.result.gpuBufferBytes==0 && lost.result.programs==0,"Inspector excludes stale native generations before the next draw");
+			check(lost.result.sourceCpuBytes==208 && lost.result.stagingCpuBytes>0,"Generation loss does not pretend retained CPU arrays vanished");
 			next=draw();samePixels(next);next.dispose();
 			check(renderer.shaderCompilationCount==9 && renderer.counters.uploadBytes==780,"Reset recompiles active variants and uploads fresh geometry despite unchanged revisions");
 			for(index in 0...6)if(renderer.warmup(runtime))break;

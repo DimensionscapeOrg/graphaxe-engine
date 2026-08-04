@@ -37,7 +37,7 @@ import lime.utils.UInt16Array;
  * The renderer keeps the public display tree small while giving `Mesh3D`, `Image3D`,
  * `Surface`, and `Model3D` a shared depth-tested triangle path.
  */
-class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle implements gxe.assets._internal.IShaderWarmupTask implements gxe.assets._internal.IGeometryCacheMaintenance
+class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle implements gxe.assets._internal.IShaderWarmupTask implements gxe.assets._internal.IGeometryCacheMaintenance implements gxe.assets.IAssetMemorySource
 {
 	private static inline var GPU_MAX_DIRECTIONAL_LIGHTS:Int = 4;
 	private static inline var FLOATS_PER_VERTEX:Int = 10;
@@ -53,6 +53,9 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private var textureBinding=new TextureBinding();
 	private var vertexBuffer:GLBuffer;
 	private var indexBuffer:GLBuffer;
+	private var vertexBufferBytes:Int=0;
+	private var indexBufferBytes:Int=0;
+	private var instanceBufferBytes:Int=0;
 	private var cpuAttributesActive:Bool = false;
 	/** Opt out of array sampling without changing source ownership or residency policy. */
 	public var textureArraysEnabled:Bool=true;
@@ -96,6 +99,30 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	 */
 	public function new() {
 		geometryResidency=new gxe.rendering._internal.GeometryResidency(geometryCacheOptions,geometryCacheStats,releaseGeometrySource);
+	}
+	/** On-demand only. Stale native generations are excluded without touching GL state.
+	 * Source buffers count once even when several renderers retain the same geometry.
+	 * Draw-local fallback buffers and shader/driver byte sizes are not reported.
+	 */
+	public function collectMemory(runtime:gx.runtime.GraphaxeRuntime,collector:gxe.assets.AssetMemoryCollector):Void {
+		if(disposed || runtime==null || resourceRuntime!=runtime)return;
+		collector.cpuBuffer(uploadVertices.buffer,false);collector.cpuBuffer(uploadIndices.buffer,false);
+		collector.cpuBuffer(instanceData.buffer,false);
+		for(source in gpuVertexHandles.keys())if(source.rawData!=null)collector.cpuBuffer(source.rawData.buffer,true);
+		for(source in gpuIndexHandles.keys())if(source.rawData!=null)collector.cpuBuffer(source.rawData.buffer,true);
+		for(items in [opaqueItems,transparentItems])for(item in items)if(item!=null && item.mesh!=null) {
+			var mesh=item.mesh;
+			if(mesh.vertexData!=null && mesh.vertexData.rawData!=null)collector.cpuBuffer(mesh.vertexData.rawData.buffer,true);
+			if(mesh.indexData!=null && mesh.indexData.rawData!=null)collector.cpuBuffer(mesh.indexData.rawData.buffer,true);
+		}
+		var context=runtime.getTextureGenerationContext();
+		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration))return;
+		for(handle in gpuVertexHandles)collector.gpuBuffer(handle.buffer,handle.capacity*4.0);
+		for(handle in gpuIndexHandles)collector.gpuBuffer(handle.buffer,handle.capacity*2.0);
+		collector.gpuBuffer(vertexBuffer,vertexBufferBytes);collector.gpuBuffer(indexBuffer,indexBufferBytes);
+		collector.gpuBuffer(instanceBuffer,instanceBufferBytes);
+		for(state in cpuVariants)if(state!=null)collector.program(state.program);
+		for(state in gpuVariants)if(state!=null)collector.program(state.program);
 	}
 	@:dox(hide)
 	public function hasGeometryCache(runtime:gx.runtime.GraphaxeRuntime):Bool {
@@ -192,6 +219,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			instancing=runtime.getGLInstancingContext();
 			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
 		}
+		gxe.assets._internal.ResidencyCoordinator.observeMemory(runtime,this);
 	}
 
 	private function releaseResources():Void {
@@ -225,12 +253,14 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	}
 
 	private function forgetResources(lostGeneration:Bool=false):Void {
+		gxe.assets._internal.ResidencyCoordinator.forgetMemory(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetShaders(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetGeometry(resourceRuntime,this);
 		geometryResidency.clear(lostGeneration);
 		// Context-loss handles may share numeric names with new objects: never delete them.
 		cpuVariants=[];gpuVariants=[];cpuShader=gpuShader=null;
 		vertexBuffer=indexBuffer=instanceBuffer=null;
+		vertexBufferBytes=indexBufferBytes=instanceBufferBytes=0;
 		gpuVertexHandles=new ObjectMap();gpuIndexHandles=new ObjectMap();
 		textureBinding.resolve(null);instancing=null;canInstance=false;
 		opaqueItems.resize(0);transparentItems.resize(0);evidenceTextures.resize(0);
@@ -642,8 +672,10 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		GL.useProgram(cpuShader.program);
 		GL.bindBuffer(GL.ARRAY_BUFFER, vertexBuffer);
 		uploadBuffer(GL.ARRAY_BUFFER, vertexUpload, GL.DYNAMIC_DRAW);
+		vertexBufferBytes=vertexUpload.byteLength;
 		GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, indexBuffer);
 		uploadBuffer(GL.ELEMENT_ARRAY_BUFFER, indexUpload, GL.DYNAMIC_DRAW);
+		indexBufferBytes=indexUpload.byteLength;
 		if (activeStats != null) activeStats.recordUpload(vertexFloatCount * Float32Array.BYTES_PER_ELEMENT + indexData.numIndices * UInt16Array.BYTES_PER_ELEMENT);
 
 		cpuAttributesActive = true;
@@ -834,6 +866,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if(instanceBuffer==null)instanceBuffer=GL.createBuffer();
 		GL.bindBuffer(GL.ARRAY_BUFFER,instanceBuffer);
 		uploadBuffer(GL.ARRAY_BUFFER,instanceData.subarray(0,floats),GL.DYNAMIC_DRAW);
+		instanceBufferBytes=floats*Float32Array.BYTES_PER_ELEMENT;
 		if(activeStats!=null)activeStats.recordUpload(floats*Float32Array.BYTES_PER_ELEMENT);
 		for(index in 0...state.instanceLocations.length) {
 			var location=state.instanceLocations[index];if(location<0)continue;

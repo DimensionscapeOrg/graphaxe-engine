@@ -59,6 +59,28 @@ unpinned managed backing and return sources through normal paced admission.
 
 `assets.stats` exposes lightweight counters. `assets.inspectMemory()` performs an
 explicit diagnostic scan and is not intended as a per-frame HUD getter.
+Its `renderers` snapshot includes known renderer-owned GPU buffers, retained CPU
+source/staging arrays and program-object counts. `Basic3DRenderer` reports automatically
+to an existing residency owner, up to `options.maxMemorySources` registrations (32
+by default). Geometry retirement does not hide retained instance/stream buffers or
+programs. Disposal unregisters the renderer; stale context generations contribute
+no native objects. Inspection neither changes the current window nor queries GL.
+
+Custom renderers can implement `IAssetMemorySource.collectMemory(runtime,collector)`
+and pass sources explicitly to `assets.inspectMemory([renderer])`. This also works
+when automatic residency is disabled and supplements bounded automatic discovery.
+Repeated sources and shared allocation identities count once per inspection.
+Use allocation objects, not numeric native names that can be reused by another
+context. CPU views report their complete backing buffer; source attribution wins
+over staging if both retain the same allocation. Known GPU copies in two renderers
+count separately even when their source arrays are shared. Reports must not mutate
+resources; invalid or conflicting sizes throw rather than produce false totals.
+
+These renderer numbers are separate from texture/context accounting and are not
+part of promotion budgets. Program **counts** do not imply known shader byte sizes.
+Driver overhead, draw-local fallback buffers, transient peaks, render targets and
+unreported custom allocations remain outside this snapshot. Registration limits
+mean automatic inspection is not a completeness or total-VRAM guarantee.
 `assets.memoryPressureBytes` is an optional host-supplied managed-memory target,
 not an OS/VRAM detector. Null clears pressure; zero requests eligible full release.
 

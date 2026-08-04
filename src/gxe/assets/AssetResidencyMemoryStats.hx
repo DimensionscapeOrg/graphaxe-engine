@@ -20,5 +20,9 @@ class AssetResidencyMemoryStats {
 	public var reservedManagedBytes:Float=0;
 	public var peakReservedManagedBytes:Float=0;
 	public var reservedTemporaryBytes:Float=0;
+	/** Known registered renderer buffers/programs, separate from the texture/context totals.
+	 * Bounded automatic discovery is supplemented by inspectMemory's explicit sources.
+	 */
+	public var renderers:AssetMemoryStats=new AssetMemoryStats();
 	public function new() {}
 }

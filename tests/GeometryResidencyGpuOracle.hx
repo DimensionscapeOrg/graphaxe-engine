@@ -18,10 +18,11 @@ import lime.graphics.opengl.GL;
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gxe.rendering.Basic3DRenderer)
 @:access(gxe.assets._internal.ResidencyCoordinator)
+@:access(gxe.assets.AssetResidency)
 class GeometryResidencyGpuOracle {
 	public static function run(runtime:GraphaxeRuntime):Dynamic {
 		if(runtime.isRenderScopeActive())throw "Geometry oracle requires a safe boundary";
-		var checks=0,errors:Array<String>=[];
+		var checks=0,errors:Array<String>=[],memorySamples:Array<gxe.assets.AssetMemoryStats>=[];
 		function check(ok:Bool,label:String):Void {checks++;if(!ok && errors.length<20)errors.push(label);}
 		var previous=runtime.painter.textureUsageObserver;runtime.painter.textureUsageObserver=null;
 		var renderer=new GeometryCountedRenderer(),root=new Sprite(),view=new View3D(96,96,renderer);
@@ -50,11 +51,40 @@ class GeometryResidencyGpuOracle {
 			reference=draw();check(renderer.counters.uploadBytes==780,"Cold source and instance upload baseline");
 			check(renderer.geometryCacheStats.buffers==2 && renderer.geometryCacheStats.bytes==272,"Power-of-two capacities, not source/upload sizes, count against cache");
 			check(fixture.geometryMaintenance.length==1,"Renderer joins existing runtime maintenance");
+			var memory=fixture.inspectMemory(runtime.context);
+			memorySamples.push(memory.renderers);
+			check(memory.renderers.gpuBufferBytes==848 && memory.renderers.gpuBuffers==3,"Inspector includes cached geometry and separately allocated instance data");
+			check(memory.renderers.sourceCpuBytes==208 && memory.renderers.stagingCpuBytes==1024,"Inspector charges source and whole retained CPU staging allocations separately");
+			check(memory.renderers.programs==6,"Warm shader objects counted without inventing byte sizes");
+			var collector=new gxe.assets.AssetMemoryCollector();collector.collect(runtime,renderer);collector.collect(runtime,renderer);
+			check(collector.result.gpuBufferBytes==memory.renderers.gpuBufferBytes,"Explicit and automatic sources cannot double-count one renderer");
+			var facade=new gxe.assets.AssetResidency();facade.enabled=false;facade.attach(runtime);
+			check(facade.inspectMemory([renderer,renderer]).renderers.gpuBufferBytes==848,"Explicit inspection works with residency disabled and deduplicates sources");
+			facade.detach();fixture.options.maxMemorySources=1;
+			var second=new Basic3DRenderer();view.renderer=second;
+			var secondPixels=draw();secondPixels.dispose();view.renderer=renderer;
+			memory=fixture.inspectMemory(runtime.context);
+			check(memory.renderers.gpuBufferBytes==848 && fixture.memorySources.length==1,"Automatic memory registrations obey their bound");
+			collector=new gxe.assets.AssetMemoryCollector();memory=fixture.inspectMemory(runtime.context,collector);collector.collect(runtime,second);
+			check(memory.renderers.gpuBufferBytes==1696 && memory.renderers.sourceCpuBytes==208 && memory.renderers.stagingCpuBytes==2048,"Two renderers retain distinct GPU/staging copies but share source arrays");
+			second.dispose();fixture.options.maxMemorySources=32;
+			var light=new gxe.display3d.light.PointLight();view.add3DChild(light);
+			var cpuPixels=draw();cpuPixels.dispose();light.removeFromParent();
+			memory=fixture.inspectMemory(runtime.context);
+			check(memory.renderers.gpuBufferBytes==1020 && memory.renderers.gpuBuffers==5 && memory.renderers.stagingCpuBytes==1296,"CPU-projected draws report the last streaming allocation and retained staging capacity");
+			GL.bindBuffer(GL.ARRAY_BUFFER,renderer.vertexBuffer);
+			check(GL.getBufferParameter(GL.ARRAY_BUFFER,GL.BUFFER_SIZE)==160,"CPU vertex allocation agrees with native storage");
+			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER,renderer.indexBuffer);
+			check(GL.getBufferParameter(GL.ELEMENT_ARRAY_BUFFER,GL.BUFFER_SIZE)==12,"CPU index allocation agrees with native storage");
+			runtime.invalidateRenderStateCache();
 			var vertex=renderer.gpuVertexHandles.get(template.vertexData).buffer,index=renderer.gpuIndexHandles.get(template.indexData).buffer;
 			check(GL.isBuffer(vertex) && GL.isBuffer(index),"Native retained buffers exist");compare(576);
 			check(renderer.activeMaintenanceRejected,"Maintenance cannot run inside a render scope");
 			fixture.advance(TimeTools.nowSeconds()+options.idleSeconds+1,runtime.supportsTextureArrays(),4096);
 			check(renderer.geometryCacheStats.buffers==0 && renderer.geometryCacheStats.bytes==0,"Background maintenance retires idle geometry even without a new draw");
+			memory=fixture.inspectMemory(runtime.context);
+			memorySamples.push(memory.renderers);
+			check(memory.renderers.gpuBufferBytes==748 && memory.renderers.gpuBuffers==3 && memory.renderers.programs==6,"Inspection still sees non-geometry resources after cache maintenance unregisters idle geometry");
 			check(!GL.isBuffer(vertex) && !GL.isBuffer(index),"Idle native buffers actually deleted");
 			check(template.vertexData.numVertices==4 && template.indexData.numIndices==6 && !texture.data.disposed,"Eviction preserves caller sources");
 			compare(780);compare(576);
@@ -79,12 +109,14 @@ class GeometryResidencyGpuOracle {
 			options.maxBytes=272;compare(780);
 			vertex=renderer.gpuVertexHandles.get(template.vertexData).buffer;index=renderer.gpuIndexHandles.get(template.indexData).buffer;
 			renderer.dispose();check(fixture.geometryMaintenance.length==0,"Disposal removes background registration");
+			memory=fixture.inspectMemory(runtime.context);
+			check(memory.renderers.gpuBufferBytes==0 && memory.renderers.programs==0 && memory.renderers.sourceCpuBytes==0 && memory.renderers.stagingCpuBytes==0,"Disposal removes diagnostic registration and releases CPU staging");
 			check(!GL.isBuffer(vertex) && !GL.isBuffer(index) && renderer.geometryCacheStats.bytes==0,"Disposal clears native buffers and residency accounting");
 			check(GL.getError()==GL.NO_ERROR,"Geometry cleanup GL error");
 		} catch(error:Dynamic)errors.push(Std.string(error));
 		runtime.painter.textureUsageObserver=previous;fixture.finish();root.removeFromParent(true);renderer.dispose();template.dispose();texture.dispose();target.dispose();
 		if(reference!=null)reference.dispose();runtime.invalidateRenderStateCache();
-		return {success:errors.length==0,assertions:checks,errors:errors,evictions:renderer.geometryCacheStats.evictions,uncachedBuffers:renderer.geometryCacheStats.uncachedBuffers};
+		return {success:errors.length==0,assertions:checks,errors:errors,evictions:renderer.geometryCacheStats.evictions,uncachedBuffers:renderer.geometryCacheStats.uncachedBuffers,memory:memorySamples};
 	}
 }
 
