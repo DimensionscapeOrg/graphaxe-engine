@@ -215,11 +215,39 @@ repeat uploads; increase the limits deliberately if sustained reuse warrants it.
 An existing engine coordinator registers geometry retirement independently of shader
 warmup opt-outs. It rotates one renderer through the same cleanup lane and CPU
 deadline used for texture retirement, including the cleanup floor on busy frames.
-`assets.options.maxGeometryCaches` bounds background registrations (32 by default).
-Unregistered renderers still enforce admission limits. Background cleanup retires
+`assets.options.maxGeometryCaches` bounds participating caches (32 by default).
+Overflow uses uncached draws rather than bypassing the engine budget. Empty caches
+release their registration slot. An already-cached standalone renderer attaching to
+a full registry releases its own old cache before drawing uncached; this explicit
+policy-adoption path is not a paced background retirement. Background cleanup retires
 idle buffers after `geometryCacheOptions.idleSeconds` (15 by default) and reconciles
 reduced limits; each invocation has the same scan bound and cooperative deadline.
 No background cache maintenance occurs during an explicit capture or an active render scope.
+
+An attached engine also enforces shared runtime limits: `maxGeometryBytes` (64 MiB)
+and `maxGeometryBuffers` (1024). These supplement, rather than replace, each
+renderer's limits. Different renderers' GPU copies count separately, even when they
+share source arrays. Admissions reserve capacity before upload; failure, disposal
+and generation loss return that reservation. Cache hits remain allocation-free.
+No draw admission evicts another renderer's storage. A denied request instead uses
+draw-local storage and asks the rotating safe-boundary cleanup lane to retire cold
+entries, older than `minimumAgeSeconds`. Recent geometry stays cached under ordinary
+admission pressure. Reduced hard limits reconcile regardless of age. Each cache's
+scan bound and the shared cooperative deadline still apply; pressure requests expire
+after `idleSeconds` if no longer observed. Requests too large to ever fit do not flush
+other caches. This is bounded round-robin cleanup, not a global LRU or a guarantee
+that every draw fits the retained working set.
+
+Zero shared byte/buffer limits disable new retention, not drawing. Tightening limits
+or attaching an engine to existing standalone caches may leave temporary reservation
+debt until safe maintenance; no newly admitted allocation may increase that debt.
+Disabling/detaching engine residency removes the shared policy without deleting
+renderer-owned buffers. Standalone renderer limits remain in effect.
+`assets.stats.geometryRetainedBytes`, `geometryRetainedBuffers`,
+`peakGeometryRetainedBytes` and `geometryBudgetDeferrals` expose this reservation
+ledger. Texture budgets, instance/stream buffers, temporary draws, source/staging
+arrays, programs, targets and driver memory are not part of this retained geometry
+allowance. It must not be advertised as total VRAM.
 
 Standalone renderers may call `maintainGeometryCache(runtime,now,deadline)` at a
 controlled safe boundary with their owning runtime current. Disabling engine asset

@@ -82,6 +82,11 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var passDeadline:Float=0;
 	private var shaderWarmup=new ShaderWarmupQueue();
 	private var geometryMaintenance=new GeometryMaintenanceQueue();
+	private var geometryBudget:GeometryBudget;
+	public static function budgetGeometry(runtime:GraphaxeRuntime):GeometryBudget {
+		var owner=runtime!=null ? runtimes.get(runtime) : null;
+		return owner!=null && owner.owners>0 ? owner.geometryBudget : null;
+	}
 	private var memorySources:Array<gxe.assets.IAssetMemorySource>=[];
 	private var memorySourceSet:ObjectMap<gxe.assets.IAssetMemorySource,Bool>=new ObjectMap();
 	public static function observeMemory(runtime:GraphaxeRuntime,source:gxe.assets.IAssetMemorySource):Void {
@@ -165,6 +170,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	}
 	public function new(options:gxe.assets.AssetResidencyOptions) {
 		this.options = options; options.validate(); costModel = new ResidencyCostModel(options);
+		geometryBudget=new GeometryBudget(options,stats);
 	}
 	/** On-demand only. Includes current originals, authored families and unpublished work. */
 	public function inspectMemory(context:RenderContext,?rendererCollector:gxe.assets.AssetMemoryCollector):gxe.assets.AssetResidencyMemoryStats {
@@ -1213,6 +1219,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha;
 	}
 	private function close():Void {
+		geometryBudget.close();
 		memorySources.resize(0);memorySourceSet=new ObjectMap();
 		geometryMaintenance.clear();stats.geometryCaches=0;
 		shaderWarmup.clear();stats.shaderWarmupTasks=0;

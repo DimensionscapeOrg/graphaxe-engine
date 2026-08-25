@@ -220,6 +220,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
 		}
 		gxe.assets._internal.ResidencyCoordinator.observeMemory(runtime,this);
+		geometryResidency.setBudget(gxe.assets._internal.ResidencyCoordinator.budgetGeometry(runtime));
 	}
 
 	private function releaseResources():Void {
@@ -257,6 +258,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		gxe.assets._internal.ResidencyCoordinator.forgetShaders(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetGeometry(resourceRuntime,this);
 		geometryResidency.clear(lostGeneration);
+		geometryResidency.setBudget(null);
 		// Context-loss handles may share numeric names with new objects: never delete them.
 		cpuVariants=[];gpuVariants=[];cpuShader=gpuShader=null;
 		vertexBuffer=indexBuffer=instanceBuffer=null;

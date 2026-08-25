@@ -38,6 +38,11 @@ class AssetResidencyStats {
 	public var estimatedShaderWarmupMilliseconds:Float=0;
 	public var lastShaderWarmupError:String;
 	public var geometryCaches:Int=0;
+	/** Shared retained vertex/index reservations, not total GPU memory or temporary buffers. */
+	public var geometryRetainedBytes:Float=0;
+	public var geometryRetainedBuffers:Int=0;
+	public var peakGeometryRetainedBytes:Float=0;
+	public var geometryBudgetDeferrals:Int=0;
 	public var lastCpuCopyBytes:Int=0;
 	public var packingMilliseconds:Float=0;
 	public var publicationMilliseconds:Float=0;

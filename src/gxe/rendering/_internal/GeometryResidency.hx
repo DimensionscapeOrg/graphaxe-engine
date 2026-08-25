@@ -17,6 +17,21 @@ class GeometryResidency {
 	private var stats:GeometryCacheStats;
 	private var release:Dynamic->Void;
 	private var clock:Void->Float;
+	private var budget:gxe.assets._internal.GeometryBudget;
+	public function setBudget(value:gxe.assets._internal.GeometryBudget):Void {
+		if(budget==value)return;
+		if(budget!=null){budget.change(-stats.bytes,-stats.buffers);budget.unregister(this);}
+		budget=value;
+		if(budget!=null && stats.buffers>0) {
+			if(budget.register(this))budget.change(stats.bytes,stats.buffers);
+			else {
+				// Existing standalone storage cannot bypass a full engine registration bound.
+				var denied=budget;budget=null;
+				while(oldest!=null)remove(oldest,true);
+				budget=denied;
+			}
+		}
+	}
 	public function new(options:GeometryCacheOptions,stats:GeometryCacheStats,release:Dynamic->Void,?clock:Void->Float) {
 		this.options=options;this.stats=stats;this.release=release;this.clock=clock!=null ? clock : gx.utils.TimeTools.nowSeconds;
 	}
@@ -35,15 +50,17 @@ class GeometryResidency {
 		}
 		stats.misses++;
 		var extra=entry==null ? 1 : 0,delta=bytes-(entry!=null ? entry.bytes : 0),candidate=oldest;
-		if(bytes<=options.maxBytes && options.maxBuffers>0) {
+		if(bytes<=options.maxBytes && options.maxBuffers>0 && (budget==null || budget.canRetain(bytes))) {
 			while((stats.bytes+delta>options.maxBytes || stats.buffers+extra>options.maxBuffers)
 				&& candidate!=null && remainingScans>0) {
 				var next=candidate.next;remainingScans--;stats.scans++;
 				if(candidate!=entry && candidate.serial!=serial)remove(candidate,true);
 				candidate=next;
 			}
-			if(stats.bytes+delta<=options.maxBytes && stats.buffers+extra<=options.maxBuffers) {
+			if(stats.bytes+delta<=options.maxBytes && stats.buffers+extra<=options.maxBuffers
+				&& (budget==null || (budget.allows(delta,extra,now) && budget.register(this)))) {
 				if(entry==null){entry=new GeometryEntry(source);entries.set(source,entry);stats.buffers++;}
+				if(budget!=null)budget.change(delta,extra);
 				stats.bytes+=delta;entry.bytes=bytes;touch(entry);
 				stats.peakBytes=Math.max(stats.peakBytes,stats.bytes);return true;
 			}
@@ -57,7 +74,8 @@ class GeometryResidency {
 		options.validate();
 		for(_ in 0...options.maxScans) {
 			if(oldest==null || clock()>=deadline)return;
-			if(stats.bytes<=options.maxBytes && stats.buffers<=options.maxBuffers && now-oldest.lastSeen<options.idleSeconds)return;
+			if(stats.bytes<=options.maxBytes && stats.buffers<=options.maxBuffers && now-oldest.lastSeen<options.idleSeconds
+				&& (budget==null || !budget.needsRetirement(now,oldest.lastSeen)))return;
 			stats.scans++;remove(oldest,true);
 		}
 	}
@@ -65,6 +83,7 @@ class GeometryResidency {
 	public function cancel(source:Dynamic):Void {var entry=entries.get(source);if(entry!=null)remove(entry,true);}
 	/** Forget lost generations without deleting potentially recycled native object names. */
 	public function clear(lostGeneration:Bool=false):Void {
+		if(budget!=null){budget.change(-stats.bytes,-stats.buffers);budget.unregister(this);}
 		if(lostGeneration)stats.generationDrops+=stats.buffers;
 		entries=new ObjectMap();oldest=newest=null;stats.buffers=0;stats.bytes=0;
 	}
@@ -81,6 +100,7 @@ class GeometryResidency {
 	}
 	private function remove(entry:GeometryEntry,delete:Bool):Void {
 		unlink(entry);entries.remove(entry.source);stats.bytes-=entry.bytes;stats.buffers--;stats.evictions++;
+		if(budget!=null){budget.change(-entry.bytes,-1);if(stats.buffers==0)budget.unregister(this);}
 		if(delete)release(entry.source);
 		entry.source=null;
 	}

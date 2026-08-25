@@ -67,8 +67,11 @@ class AssetResidencyOptions {
 	/** Prepare 3D shader variants in the same maintenance pass; false keeps lazy/manual compilation. */
 	public var shaderWarmupEnabled:Bool=true;
 	public var maxShaderWarmupTasks:Int=32;
-	/** Background geometry retirement registrations; each renderer still enforces its own admission limits. */
+	/** Bound participating retained geometry caches; overflow draws uncached. */
 	public var maxGeometryCaches:Int=32;
+	/** Shared runtime retained vertex/index capacities, independent of texture budgets. */
+	public var maxGeometryBytes:Int=67108864;
+	public var maxGeometryBuffers:Int=1024;
 	/** Bound renderer memory inspection registrations; no per-frame resource scans. */
 	public var maxMemorySources:Int=32;
 	/** Cold-start CPU admission estimate, not a compile/link time guarantee. */
@@ -97,6 +100,7 @@ class AssetResidencyOptions {
 			|| !Math.isFinite(cleanupFloorMilliseconds) || cleanupFloorMilliseconds<0
 			|| maxShaderWarmupTasks<1 || maxShaderWarmupTasks>2048
 			|| maxGeometryCaches<1 || maxGeometryCaches>2048
+			|| maxGeometryBytes<0 || maxGeometryBuffers<0 || maxGeometryBuffers>65536
 			|| maxMemorySources<1 || maxMemorySources>2048
 			|| !Math.isFinite(shaderWarmupEstimateMilliseconds) || shaderWarmupEstimateMilliseconds<=0)
 			throw new gx.errors.ArgumentError("Invalid engine asset residency budgets.");
