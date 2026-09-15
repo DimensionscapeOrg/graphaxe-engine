@@ -91,6 +91,25 @@ class ResidencyCostModel {
 		for (sample in adjacent) if (sample.usedFrames >= options.minimumBenefitFrames && valid(sample)) return true;
 		return false;
 	}
+	/** One read-only query: validate each shared window once, never memoize across
+	 * queries/frames or backend callbacks. Source changes remain visible immediately.
+	 */
+	public function benefitMask(sources:Array<TextureData>):Array<Bool> {
+		var checked=new ObjectMap<BenefitWindow,Bool>(),result:Array<Bool>=[];
+		for(data in sources) {
+			var accepted=false;
+			if(data!=null && !data.disposed && data.automaticBatching) {
+				var adjacent=byData.get(data);
+				if(adjacent!=null)for(sample in adjacent)if(sample.usedFrames>=options.minimumBenefitFrames) {
+					var state=checked.get(sample);
+					if(state==null){state=valid(sample);checked.set(sample,state);}
+					if(state){accepted=true;break;}
+				}
+			}
+			result.push(accepted);
+		}
+		return result;
+	}
 	public function evaluate(selected:Array<TextureData>, bytes:Int, copyBytes:Float, array:Bool, releasedBytes:Int=0, stableCompaction:Bool=false):ResidencyEstimate {
 		var selectedSet = new ObjectMap<TextureData,Bool>(), touched = new ObjectMap<BenefitWindow,Bool>();
 		var saved = 0.0, areaBytes = 0.0;

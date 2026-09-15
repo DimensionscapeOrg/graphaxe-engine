@@ -29,6 +29,13 @@ ceilings and atomic publication. Paced maintenance additionally applies CPU-copy
 upload and cooperative CPU budgets, measured main-frame headroom and staged upload
 feedback. Work rotates among independent members/phases to avoid starvation.
 
+Array-queue and mixed-tree admission rotate first opportunities in two-pass pairs,
+so both alpha pools get a turn before another lane consumes the slice. Tree pools
+query confirmed benefit in one read-only batch, validating each shared ordered
+window once per query. Validation is not retained across queries, source changes,
+backend callbacks or frames. `firstAdmissionLane` reports the starting lane (array
+queues: 0, mixed trees: 1, skipped: -1). Scan limits and CPU deadlines are unchanged.
+
 `assets.options.rejectedCandidateRetrySeconds` defaults to one second. Unchanged
 rejected array proposals skip cost simulation; rejected mixed-tree pools skip page
 packing and simulation. Source identity/revision/pixels, dimensions, producer consent
@@ -264,6 +271,11 @@ draws, instancing, source growth and surrounding 2D pixels. This is not certific
 of physical driver loss, all devices, or hitch-free uploads/deletion.
 
 ## Tests
+
+The [workload validation review](asset-workload-validation.md) covers short-lived
+theme replacements, sustained managed-memory pressure, resumed promotion, a
+real-time engine-loop scene and the mixed-size admission regression. These are
+local OpenGL correctness/CPU diagnostics, not cross-device or GPU-time certification.
 
 `StatsProvider3D` counts actual `Basic3DRenderer` work during the main frame, including
 automatic `RENDER` preparation for offscreen/MSAA views and direct presentation.

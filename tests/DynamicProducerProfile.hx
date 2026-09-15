@@ -30,7 +30,7 @@ class DynamicProducerProfile {
 	public static function run(runtime:GraphaxeRuntime,backoff:Bool=true):Dynamic {
 		if(runtime.isRenderScopeActive())throw "Dynamic producer profile requires a safe render boundary";
 		var workloads:Array<Dynamic>=[];
-		for(kind in ["hud_chat", "gallery_arrays", "gallery_cpu_tree"])
+		for(kind in ["hud_chat", "gallery_arrays", "gallery_cpu_tree", "gallery_lifetimes_pressure"])
 			workloads.push(runWorkload(runtime,kind,backoff));
 		var success=true;for(workload in workloads)if(!workload.success)success=false;
 		return {success:success,clock:"synthetic 60 Hz lifetimes; native CPU wall timings",
@@ -44,6 +44,8 @@ class DynamicProducerProfile {
 		painter.textureUsageObserver=manager;
 		var width=384,height=256,target=runtime.createRenderTexture(width,height,true,false,1),transform=new Matrix();
 		var gallery=kind!="hud_chat",arrays=kind!="gallery_cpu_tree" && context.supportsTextureArrays();
+		var lifetimes=kind=="gallery_lifetimes_pressure",pressureCleared=false,recoveredPromotion=-1,transientRebuilds=0;
+		var pressureSamples:Array<Dynamic>=[];
 		var count=gallery ? 48 : 4,themes:Array<DynamicProfileTheme>=[],skins:Array<Image>=[],labels:Array<TextField>=[];
 		var errors:Array<String>=[],assertions=0,snapshots=0;
 		var maintenance=new DynamicProfileSamples(),drawCpu=new DynamicProfileSamples(),mutationCpu=new DynamicProfileSamples();
@@ -100,9 +102,19 @@ class DynamicProducerProfile {
 					var changed=frame==180 ? 8 : count;
 					for(i in 0...changed) {
 						themes[i].tint=(0x375062+frame*191+i*1721)&0xFFFFFF;
-						themes[i].invalidateTextureCache();skins[i].texture=themes[i].getSkinTexture("card",runtime);rebuilds++;
+						themes[i].invalidateTextureCache();skins[i].texture=themes[i].getSkinTexture("card",runtime);
+						skins[i].width=46;skins[i].height=30;rebuilds++;
 					}
 				}
+				// Eight short-lived visible cosmetics are replaced every 100 ms. The other
+				// forty sources remain reusable; replacements must not borrow their age.
+				if(lifetimes && frame%6==0)for(i in count-8...count) {
+					themes[i].tint=(0x413859+frame*131+i*233)&0xFFFFFF;
+					themes[i].invalidateTextureCache();skins[i].texture=themes[i].getSkinTexture("card",runtime);
+					skins[i].width=46;skins[i].height=30;transientRebuilds++;
+				}
+				if(lifetimes && frame==180)manager.memoryPressureBytes=0;
+				if(lifetimes && frame==240)manager.memoryPressureBytes=null;
 				mutationCpu.add((TimeTools.nowSeconds()-start)*1000);
 				advance(frame/60);var stats=manager.stats;
 				maintenance.add(stats.maintenanceMilliseconds);
@@ -113,13 +125,26 @@ class DynamicProducerProfile {
 				check(stats.lastPromotionBytes<=options.maxPromotionBytesPerFrame,"Upload ceiling");
 				check(stats.lastCpuCopyBytes<=options.maxCpuCopyBytesPerFrame,"CPU copy ceiling");
 				check(stats.residentBytes<=options.maxResidentBytes,"Resident ceiling");
+				if(lifetimes) {
+					for(i in count-8...count)check(skins[i].texture.data.placement==null,"Short-lived replacements do not inherit promotion age");
+					if(frame==239){pressureCleared=stats.residentBytes==0;check(pressureCleared,"Sustained pressure retires all eligible managed backing");}
+					if(frame>240 && stats.promoted>0 && recoveredPromotion<0)recoveredPromotion=frame;
+					if(frame==179 || frame==239 || frame==300 || frame==480)pressureSamples.push({frame:frame,
+						reservedBytes:stats.residentBytes,promoted:stats.promoted,tracked:stats.tracked,
+						pressureEvictions:stats.pressureEvictions,pendingBytes:stats.pendingPreparationBytes+stats.pendingTreePreparationBytes+stats.pendingMigrationBytes});
+				}
 				start=TimeTools.nowSeconds();lastDraws=draw();drawCpu.add((TimeTools.nowSeconds()-start)*1000);
-				if(frame%120==0 || frame==180 || frame==181 || frame==300 || frame==301)compare("frame "+frame);
+				if(frame%120==0 || frame==180 || frame==181 || frame==300 || frame==301 || (lifetimes && (frame==179 || frame==239 || frame==241)))compare("frame "+frame);
 			}
 			if(!gallery)check(manager.stats.promoted==0 && manager.stats.texturePressureEvents==0,"Ordinary HUD/chat does not earn unrelated promotion");
 			else if(arrays)check(firstPromotion>=0 && lastDraws<initialDraws,"Real gallery earns a witnessed batching benefit");
 			else check(manager.stats.promoted==0 && manager.stats.residentBytes==0 && manager.stats.costRejected>0 && lastDraws==initialDraws,
 				"CPU tree policy declines a gallery whose authored array transitions erase the saving");
+			if(lifetimes && arrays) {
+				check(firstPromotion>=0 && firstPromotion<180,"Stable peers earn benefit before memory pressure");
+				check(pressureCleared && manager.stats.pressureEvictions>0,"Pressure release was exercised, not an empty-cache success");
+				check(recoveredPromotion>=300 && recoveredPromotion<480,"Reusable peers recover after pressure retry grace");
+			}
 			for(frame in frames)check(!frame.data.disposed && frame.data.arrayFamily==authored && frame.data.placement==null,"Authored animation membership remains owned and unchanged");
 			check(manager.stats.preparationFailures==0 && manager.stats.migrationFailures==0,"Producer churn completes without preparation failures");
 		} catch(error:Dynamic)errors.push(Std.string(error));
@@ -132,6 +157,8 @@ class DynamicProducerProfile {
 			tracked:stats.tracked,benefitWindows:stats.benefitWindows,evidenceRejected:stats.evidenceRejected,costRejected:stats.costRejected,
 			allocationLimitSkips:stats.allocationLimitSkips,deadlineExceededPasses:stats.deadlineExceededPasses,
 			candidateBackoffSkips:stats.candidateBackoffSkips,
+			transientThemeRebuilds:transientRebuilds,pressureCleared:pressureCleared,recoveredPromotionFrame:recoveredPromotion,
+			pressureSamples:pressureSamples,
 			maxAllocationMilliseconds:stats.maxAllocationMilliseconds,maxUploadMilliseconds:stats.maxUploadCallMilliseconds,
 			maintenance:maintenance.summary(),activeMaintenance:active.summary(),drawCpu:drawCpu.summary(),mutations:mutationCpu.summary()};
 		root.removeChildren(0,-1,true);

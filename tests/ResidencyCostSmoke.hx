@@ -24,6 +24,8 @@ class ResidencyCostSmoke {
 		model.beginFrame(2,.1); model.observe("run",data,32,1);
 		check(model.hasBenefit(data[0]) && model.hasBenefit(data[63]),"Every participating resource gets its own evidence");
 		var outsider = Texture.fromColor(8,8,0); check(!model.hasBenefit(outsider.data),"Same dimensions do not confer unrelated evidence");
+		var mask=model.benefitMask(data.concat([outsider.data,null,data[0]]));
+		check(mask.length==67 && mask[0] && mask[63] && !mask[64] && !mask[65] && mask[66],"Batch evidence preserves order, duplicates, outsider and null decisions");
 		var full = model.evaluate(data,16384,16384,true);
 		check(full.accepted && full.savedDraws == 1 && full.ratio > 1,"Full cohort earns its byte cost from predicted avoided calls");
 		var partial = model.evaluate(data.slice(16,32),4096,4096,true);
@@ -115,8 +117,10 @@ class ResidencyCostSmoke {
 		model.clear();
 		for(frame in 1...3) { model.beginFrame(frame,frame*.1); model.observe("mutation",data,1,5,nonHybrid); }
 		check(model.hasBenefit(data[0]),"Confirmed profile starts valid within the current frame");
+		check(model.benefitMask(data)[1],"Read-only batch query sees confirmed current evidence");
 		@:privateAccess data[0].__updatePixelRegion(0,0,1,1,haxe.io.Bytes.ofHex("334455FF"));
 		check(!model.hasBenefit(data[1]),"Same-frame pixel mutation cannot reuse a stale validity cache");
+		check(!model.benefitMask(data)[1],"Later batch queries never reuse pre-mutation window validation");
 		model.clear(); for(source in sources)source.dispose(); for(f in distinct)f.dispose();
 		trace('ResidencyCostSmoke: $checks checks passed');
 	}

@@ -43,6 +43,8 @@ class AssetResidencyStats {
 	public var geometryRetainedBuffers:Int=0;
 	public var peakGeometryRetainedBytes:Float=0;
 	public var geometryBudgetDeferrals:Int=0;
+	/** Admission rotation: 0 array queues, 1 mixed trees; -1 when admission is skipped. */
+	public var firstAdmissionLane:Int=-1;
 	public var lastCpuCopyBytes:Int=0;
 	public var packingMilliseconds:Float=0;
 	public var publicationMilliseconds:Float=0;

@@ -113,6 +113,7 @@ class AssetResidencyProfile {
 			beforeDraws:before,afterDraws:after,initialDrawCpuMilliseconds:initialDrawCpu,
 			firstPromotionFrame:firstPromotion,allPromotedFrame:settled,refreshCompletionFrame:refreshCompletionFrame,
 			promoted:stats.promoted,queuedCandidates:stats.queuedCandidates,pressureEvents:stats.texturePressureEvents,
+			candidateBackoffSkips:stats.candidateBackoffSkips,firstAdmissionLane:stats.firstAdmissionLane,
 			allocationBudgetBytes:options.maxAllocationBytes,allocationLimitSkips:stats.allocationLimitSkips,
 			cpuCopyBudgetBytes:options.maxCpuCopyBytesPerFrame,maxPackingStepMilliseconds:stats.maxPackingStepMilliseconds,
 			publicationMilliseconds:stats.publicationMilliseconds,

@@ -15,6 +15,12 @@ class AdmissionBackoffSmoke {
 		value.promotionMode=Immediate;value.maintenanceMilliseconds=100;return value;
 	}
 	static function main():Void {
+		var rotation=new ResidencyCoordinator(options()),fixture=new ResidencyPreparationFixture();
+		for(expected in [0,0,1,1,0,0,1,1]) {
+			rotation.admitCandidates(0,true,4096,fixture,Math.POSITIVE_INFINITY);
+			check(rotation.stats.firstAdmissionLane==expected,"Admission rotation gives both alpha pools first opportunities");
+		}
+		rotation.close();
 		run();
 		// Run the surrounding deterministic policy regressions with the same native fixture.
 		@:privateAccess ResidencyCostSmoke.main();

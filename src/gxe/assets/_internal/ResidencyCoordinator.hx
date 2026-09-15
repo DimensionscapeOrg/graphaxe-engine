@@ -142,6 +142,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var treeCursor:Int = 0;
 	private var treeCandidateCursor:Int = 0;
 	private var treePma:Bool = false;
+	private var admissionTurn:Int=0;
 	private var candidates:Map<String, Array<ResidencyRecord>> = new Map();
 	private var candidateKeys:Array<String> = [];
 	private var arrayRejections:Map<String,AdmissionRejection> = new Map();
@@ -355,6 +356,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		stats.lastDiscoveryScans=0;stats.lastCandidateScans=0;
 		stats.lastUploadMilliseconds=stats.lastAllocationMilliseconds=0;stats.lastUploadBudgetBytes=0;
 		stats.firstCleanupLane=-1;
+		stats.firstAdmissionLane=-1;
 		stats.historyMilliseconds=stats.cleanupMilliseconds=stats.preparationMilliseconds=0;
 		stats.discoveryMilliseconds=stats.admissionMilliseconds=stats.migrationMilliseconds=0;
 		var cpuBudget=options.maintenanceMilliseconds;
@@ -578,6 +580,13 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			admissionPolicy=new AdmissionPolicy(this,arraysSupported,maxTextureSize,preparer);admissionRevision++;
 		}
 		var changed=false,scanned=0,limit=Std.int(Math.min(candidateKeys.length,options.maxScanPerFrame));
+		// Array queue validation must not consume every admission slice before a
+		// mixed-size pool gets a turn. Rotate who starts, without enlarging deadlines.
+		// Two-pass pairs cover both premultiplied-alpha pools; a one-pass alternation
+		// could consistently offer one pool only after the array lane spent its slice.
+		var treeFirst=admissionTurn>=2;admissionTurn=(admissionTurn+1)%4;
+		stats.firstAdmissionLane=treeFirst ? 1 : 0;
+		if(treeFirst && TimeTools.nowSeconds()<deadline && promoteTree(arraysSupported,maxTextureSize,deadline))changed=true;
 		while (scanned++ < limit && candidateKeys.length > 0 && TimeTools.nowSeconds() < deadline) {
 			stats.lastCandidateScans++;
 			if (candidateCursor >= candidateKeys.length) candidateCursor = 0;
@@ -629,7 +638,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			if (peers.length == 0) { candidates.remove(key); arrayRejections.remove(key); candidateKeys.splice(candidateCursor, 1); }
 			else candidateCursor++;
 		}
-		if (TimeTools.nowSeconds() < deadline && promoteTree(arraysSupported,maxTextureSize,deadline)) changed=true;
+		if (!treeFirst && TimeTools.nowSeconds() < deadline && promoteTree(arraysSupported,maxTextureSize,deadline)) changed=true;
 		return changed;
 	}
 	private function stagedBudget(context:Dynamic,deadline:Float,rowBytes:Int):Int {
@@ -877,11 +886,18 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			var peers=candidates.get(key); if (arrays && peers.length>=2 && !treePreferred.exists(key)) continue;
 			for (record in peers) {
 				if (pool.length>=options.maxScanPerFrame) break;
-				if (record.queued && !record.preparing && hasBenefit(record.data) && record.group==null && record.treeGroup==null && record.aliasGroup==null && record.data.placement==null
+				if (record.queued && !record.preparing && record.group==null && record.treeGroup==null && record.aliasGroup==null && record.data.placement==null
 					&& unassigned(record.data) && time-record.lastSeen<options.idleSeconds
 					&& record.data.multiBatchPriority==0 && record.data.premultipliedAlpha==treePma
 					&& record.data.width+2<=maxPage && record.data.height+2<=maxPage) pool.push(record);
 			}
+		}
+		if(options.requireBatchBenefitEvidence && pool.length>0) {
+			// Peers commonly share the same ordered window. Rewalking that entire
+			// window for every source can exhaust the slice before packing even starts.
+			var mask=costModel.benefitMask([for(record in pool)record.data]),kept=0;
+			for(i in 0...pool.length)if(mask[i])pool[kept++]=pool[i];
+			pool.resize(kept);
 		}
 		var lane=treePma ? 1 : 0,rejected=treeRejections[lane];
 		if (pool.length<2) {treeRejections[lane]=null;return false;}
