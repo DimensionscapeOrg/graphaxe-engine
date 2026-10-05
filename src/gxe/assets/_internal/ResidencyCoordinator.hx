@@ -81,6 +81,47 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var cleanupCursor:Int=0;
 	private var passDeadline:Float=0;
 	private var shaderWarmup=new ShaderWarmupQueue();
+	private var batchShaderContext:gx.rendering.IBatchShaderPreparationContext;
+	private var batchShaderLink:BatchShaderObserverLink;
+	private var observedBatchShaders:gxe.assets.BatchShaderWarmup;
+	private var batchShaderRequests:Array<gxe.assets.BatchShaderWarmup>=[];
+	public function requestBatchShaders(task:gxe.assets.BatchShaderWarmup):Void {
+		if(batchShaderRequests.length>=options.maxShaderWarmupTasks)return;
+		batchShaderRequests.push(task);
+		if(options.shaderWarmupEnabled)task.backgroundScheduled=shaderWarmup.observe(task,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true);
+	}
+	private function bindBatchShaderContext(context:RenderContext):Void {
+		var next=options.shaderWarmupEnabled && owners>0 && Std.isOfType(context,gx.rendering.IBatchShaderPreparationContext)
+			? (cast context:gx.rendering.IBatchShaderPreparationContext) : null;
+		if(next==batchShaderContext)return;
+		if(batchShaderLink!=null) {
+			batchShaderLink.deactivate();
+			if(batchShaderContext!=null && batchShaderContext.batchShaderObserver==batchShaderLink)
+				batchShaderContext.batchShaderObserver=batchShaderLink.previous;
+		}
+		batchShaderContext=next;batchShaderLink=null;
+		if(next!=null) {
+			batchShaderLink=new BatchShaderObserverLink(this,next.batchShaderObserver);next.batchShaderObserver=batchShaderLink;
+			if(observedBatchShaders==null)observedBatchShaders=new gxe.assets.BatchShaderWarmup(function()return batchShaderContext,runtime,options.maxBatchShaderVariants);
+		}
+	}
+	public function batchShaderUsed(mode:gx.rendering.TextureBatchMode,samplers:Int):Void {
+		if(owners<=0 || !options.shaderWarmupEnabled || observedBatchShaders==null)return;
+		var key=(cast mode:Int)*257+samplers;
+		if(!observedBatchShaders.contains(key) && !observedBatchShaders.add(new gx.rendering.BatchShaderVariant(mode,samplers)))return;
+		shaderWarmup.observe(observedBatchShaders,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks);
+	}
+	public function batchShaderCompiled(mode:gx.rendering.TextureBatchMode,samplers:Int,milliseconds:Float):Void {
+		if(options.shaderWarmupEnabled && owners>0)shaderWarmup.record(milliseconds);
+	}
+	private function refreshBatchShaderRequests():Void {
+		var i=0;
+		while(i<batchShaderRequests.length) {
+			var task=batchShaderRequests[i];
+			if(!task.canWarmShaders(runtime)){task.backgroundScheduled=false;batchShaderRequests.splice(i,1);continue;}
+			task.backgroundScheduled=options.shaderWarmupEnabled && shaderWarmup.observe(task,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true);i++;
+		}
+	}
 	private var geometryMaintenance=new GeometryMaintenanceQueue();
 	private var geometryBudget:GeometryBudget;
 	public static function budgetGeometry(runtime:GraphaxeRuntime):GeometryBudget {
@@ -116,7 +157,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	}
 	public static function forgetShaders(runtime:GraphaxeRuntime,task:IShaderWarmupTask):Void {
 		var owner=runtime!=null ? runtimes.get(runtime) : null;
-		if(owner!=null)owner.shaderWarmup.remove(task);
+		if(owner!=null){owner.shaderWarmup.remove(task);if(Std.isOfType(task,gxe.assets.BatchShaderWarmup))owner.batchShaderRequests.remove(cast task);}
 	}
 	public static function recordShaderCompilation(runtime:GraphaxeRuntime,milliseconds:Float):Void {
 		var owner=runtime!=null ? runtimes.get(runtime) : null;
@@ -213,6 +254,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		if(stats.residentBytes>stats.peakReservedBytes)stats.peakReservedBytes=stats.residentBytes;
 	}
 	public function beforeRender(context:RenderContext):Void {
+		bindBatchShaderContext(context);
 		if (!context.isFrameActive()) {
 			if (costModel.windows > 0) {
 				var sampling = Std.isOfType(context,gx.rendering.ITextureSamplingContext)
@@ -347,6 +389,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		shaderWarmup.beginPass();
 		options.validate(); time = now; frame++;
 		reconcileContext(preparer != null ? cast preparer : cast texturePreparer);
+		refreshBatchShaderRequests();
 		immediate=options.promotionMode==gxe.assets.AssetPromotionMode.Immediate;
 		stats.immediatePromotion=immediate;
 		if(this.texturePreparer!=texturePreparer && pendingTree!=null)cancelTreePreparation();
@@ -466,6 +509,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		stats.contextResets++;
 		arrayRejections=new Map();treeRejections=[null,null];admissionPolicy=null;
 		shaderWarmup.clear();
+		if(observedBatchShaders!=null && observedBatchShaders.variantCount>0 && options.shaderWarmupEnabled)
+			shaderWarmup.observe(observedBatchShaders,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true);
 		cancelMigration();cancelAllPreparations();cancelTreePreparation();
 		costModel.clear();stats.benefitWindows=stats.benefitEntries=0;
 		for(group in aliases.copy()) {
@@ -1235,6 +1280,16 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha;
 	}
 	private function close():Void {
+		// Restore only our own observer; never replace a later caller's override.
+		if(batchShaderLink!=null) {
+			batchShaderLink.deactivate();
+			if(batchShaderContext!=null && batchShaderContext.batchShaderObserver==batchShaderLink)
+				batchShaderContext.batchShaderObserver=batchShaderLink.previous;
+		}
+		batchShaderContext=null;batchShaderLink=null;
+		if(observedBatchShaders!=null){observedBatchShaders.dispose();observedBatchShaders=null;}
+		for(task in batchShaderRequests)task.backgroundScheduled=false;
+		batchShaderRequests.resize(0);
 		geometryBudget.close();
 		memorySources.resize(0);memorySourceSet=new ObjectMap();
 		geometryMaintenance.clear();stats.geometryCaches=0;
@@ -1258,6 +1313,24 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			if(runtime.workObserver==this)runtime.workObserver=previousWork;
 			runtimes.remove(runtime);
 		}
+	}
+}
+
+/** Each installation keeps its own immutable chain. A caller may wrap a previous
+ * hook across opt-out/rebind without forwarding back into the new owner hook.
+ */
+private class BatchShaderObserverLink implements gx.rendering.IBatchShaderObserver {
+	public final previous:gx.rendering.IBatchShaderObserver;
+	private var owner:ResidencyCoordinator;
+	public function new(owner:ResidencyCoordinator,previous:gx.rendering.IBatchShaderObserver) {this.owner=owner;this.previous=previous;}
+	public function deactivate():Void owner=null;
+	public function batchShaderUsed(mode:gx.rendering.TextureBatchMode,samplers:Int):Void {
+		if(previous!=null)previous.batchShaderUsed(mode,samplers);
+		if(owner!=null)owner.batchShaderUsed(mode,samplers);
+	}
+	public function batchShaderCompiled(mode:gx.rendering.TextureBatchMode,samplers:Int,milliseconds:Float):Void {
+		if(previous!=null)previous.batchShaderCompiled(mode,samplers,milliseconds);
+		if(owner!=null)owner.batchShaderCompiled(mode,samplers,milliseconds);
 	}
 }
 

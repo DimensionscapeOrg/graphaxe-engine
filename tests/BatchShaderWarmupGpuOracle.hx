@@ -1,0 +1,122 @@
+package;
+
+import gx.display.Sprite;
+import gx.display.Image;
+import gx.math.Matrix;
+import gx.runtime.GraphaxeRuntime;
+import gx.rendering.BatchShaderVariant;
+import gx.rendering.TextureBatchMode;
+import gx.textures.Texture;
+import gx.textures.TextureArrayFamily;
+import gxe.assets.AssetResidency;
+import lime.graphics.opengl.GL;
+
+/** Exact native program reuse, state guards, metadata queries and pixels. Not GPU timing. */
+@:access(gx.runtime.GraphaxeRuntime)
+@:access(gxe.assets.AssetResidency)
+@:access(gx._internal.lime.rendering.GLRenderContext)
+@:access(gxe.assets._internal.ResidencyCoordinator)
+class BatchShaderWarmupGpuOracle {
+	public static function run(runtime:GraphaxeRuntime):Dynamic {
+		if(runtime.isRenderScopeActive())throw "Batch shader oracle requires a safe boundary";
+		var checks=0,errors:Array<String>=[];
+		function check(ok:Bool,label:String):Void {checks++;if(!ok && errors.length<16)errors.push(label);}
+		var context=runtime.context,gl:gx._internal.lime.rendering.GLRenderContext=cast context;
+		var api:gx.rendering.IBatchShaderPreparationContext=cast context,facade=new AssetResidency();facade.attach(runtime);
+		var variants=[new BatchShaderVariant(MULTI_SAMPLER,3),new BatchShaderVariant(MULTI_ARRAY_SAMPLER,3),new BatchShaderVariant(TEXTURE_ARRAY)];
+		var job=facade.requestBatchShaders(variants.concat([new BatchShaderVariant(MULTI_SAMPLER,3)]));
+		var target=runtime.createRenderTexture(96,96,true,false,1),sources:Array<Texture>=[],families:Array<TextureArrayFamily>=[];
+		var roots=[new Sprite(),new Sprite(),new Sprite()],previous=api.batchShaderObserver;
+		var observer=new BatchShaderProbe(previous);api.batchShaderObserver=observer;
+		try {
+			check(context.getMaxBatchTextureSlots()>=3 && context.supportsTextureArrays(),"Fixture supports requested variants");
+			for(i in 0...3) {
+				var texture=Texture.fromColor(24,24,0x315577+i*0x1930);sources.push(texture);
+				var image=new Image(texture);image.x=i*28;roots[0].addChild(image);
+				texture=Texture.fromColor(24,24,0x537733+i*0x1820);sources.push(texture);
+				var family=new TextureArrayFamily("batch-shader-oracle-"+i);family.addTexture(texture);families.push(family);
+				image=new Image(texture);image.x=i*28;roots[1].addChild(image);
+				if(i==0)for(j in 0...2){image=new Image(texture);image.x=j*28;roots[2].addChild(image);}
+			}
+			check(job.variantCount==3,"Public request deduplicates exact variants");
+			var before=gl.shaderProgramCompilations,uploads=context.getTextureUploadCount();
+			for(_ in 0...100)for(variant in variants){api.supportsBatchShader(variant);api.isBatchShaderReady(variant);}
+			check(gl.shaderProgramCompilations==before && context.getTextureUploadCount()==uploads,"Metadata queries compile and upload nothing");
+			var cold=0;for(variant in variants)if(!api.isBatchShaderReady(variant))cold++;
+			check(job.prepare(1)<=1,"Loading path prepares at most one missing variant");
+			job.prepare(3);check(job.ready,"All exact native variants ready before reveal");
+			check(gl.shaderProgramCompilations-before==cold && observer.compilations==cold,"Declared preparation uses the normal native program caches");
+			check(context.getTextureUploadCount()==uploads && observer.uses==0,"Loading preparation draws nothing and uploads no source textures");
+			check(GL.getProgramParameter(gl.multiSamplerPrograms.get(3).program,GL.ATTACHED_SHADERS)==0,"Linked programs do not retain compile-source shader objects");
+			before=gl.shaderProgramCompilations;
+			for(index in 0...roots.length) {
+				runtime.renderToTexture(target,roots[index],new Matrix(),1,true,0x112233,1);
+				var actual=context.captureRenderTarget(target.renderTarget);
+				var count=index==2 ? 2 : 3;
+				for(i in 0...count)check(actual.getPixel32(i*28+12,12)==(0xFF000000 | (index==0 ? 0x315577+i*0x1930 : 0x537733+(index==2 ? 0 : i)*0x1820)),"Prepared rendering preserves source colors");
+				check(actual.getPixel32(90,90)==0xFF112233,"Prepared rendering preserves background");actual.dispose();
+			}
+			check(gl.shaderProgramCompilations==before && observer.uses>0,"First actual batched draws reuse prepared programs without compile/link");
+			context.beginFrame(new gx.runtime.Viewport(0,0,96,96),new Matrix(),0,1,false,target.renderTarget);
+			var rejected=false;
+			try job.prepare()catch(_:gx.errors.StateError)rejected=true;
+			check(rejected,"Ticket refuses preparation inside active rendering");
+			rejected=false;try api.prepareBatchShader(variants[0])catch(_:gx.errors.StateError)rejected=true;
+			check(rejected,"GX capability also refuses active-scope preparation");context.endFrame();
+			context.invalidate();check(!job.ready,"Generation invalidation removes old readiness");
+			context.getMaxBatchTextureSlots();job.prepare(3);check(job.ready,"Exact requests rebuild under the new generation");
+			before=gl.shaderProgramCompilations;job.prepare(3);check(gl.shaderProgramCompilations==before,"Repeated preparation creates no duplicate programs");
+			facade.enabled=false;check(job.ready && job.prepare()==0,"Engine opt-out preserves explicit loading/readiness without deleting programs");
+			job.dispose();check(!job.ready && !job.backgroundScheduled,"Disposal cancels a ticket, not context programs");
+			check(api.isBatchShaderReady(variants[0]),"Ticket disposal does not own the compiled program");
+			queuedChecks(runtime,gl,check);
+			check(GL.getError()==GL.NO_ERROR,"Preparation, recovery and rendering leave no GL error");
+		} catch(error:Dynamic)errors.push(Std.string(error));
+		if(context.isFrameActive())context.endFrame();
+		if(api.batchShaderObserver==observer)api.batchShaderObserver=previous;
+		job.dispose();facade.detach();for(root in roots)root.dispose();for(source in sources)source.dispose();for(family in families)family.dispose();target.dispose();
+		runtime.invalidateRenderStateCache();
+		return {success:errors.length==0,assertions:checks,errors:errors,observedUses:observer.uses,observedCompilations:observer.compilations};
+	}
+	static function queuedChecks(runtime:GraphaxeRuntime,gl:gx._internal.lime.rendering.GLRenderContext,check:Bool->String->Void):Void {
+		var facade=new AssetResidency();facade.attach(runtime);
+		var owner=gxe.assets._internal.ResidencyCoordinator.runtimes.get(runtime),options=owner.options;
+		var savedBudget=options.maintenanceMilliseconds,savedHeadroom=options.frameHeadroomBudget,savedEnabled=options.shaderWarmupEnabled;
+		var savedPressure=owner.memoryPressureBytes,savedResume=owner.resumeAfter;
+		options.maintenanceMilliseconds=200;options.frameHeadroomBudget=false;options.shaderWarmupEnabled=true;
+		var ticket=facade.requestBatchShaders([new BatchShaderVariant(MULTI_SAMPLER,7),new BatchShaderVariant(MULTI_ARRAY_SAMPLER,7)]);
+		var blocked:gxe.assets.BatchShaderWarmup=null;
+		function advance(now:Float):Void owner.advance(now,runtime.supportsTextureArrays(),runtime.context.getMaxTextureSize(),cast runtime.context,cast runtime.context,cast runtime.context);
+		try {
+			var before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
+			check(ticket.backgroundScheduled && gl.batchShaderCompilations-before==1,"Declared need prepares one native variant through shared maintenance");
+			before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
+			check(ticket.ready && gl.batchShaderCompilations-before==1,"Next maintenance pass prepares only the remaining variant");
+			blocked=facade.requestBatchShaders([new BatchShaderVariant(MULTI_SAMPLER,8)]);
+			owner.memoryPressureBytes=0;before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
+			check(!blocked.ready && gl.batchShaderCompilations==before,"Declared shader need still respects memory pressure");
+			owner.memoryPressureBytes=null;options.shaderWarmupEnabled=false;
+			advance(gx.utils.TimeTools.nowSeconds()+options.preparationRetrySeconds+.01);
+			check(!blocked.ready && !blocked.backgroundScheduled && gl.batchShaderCompilations==before,"Engine shader opt-out suppresses and unschedules declared work");
+			check(blocked.prepare()==1 && blocked.ready,"Controlled loading remains available with automatic shader warmup disabled");
+		} catch(error:Dynamic) {
+			ticket.dispose();if(blocked!=null)blocked.dispose();options.maintenanceMilliseconds=savedBudget;
+			options.frameHeadroomBudget=savedHeadroom;options.shaderWarmupEnabled=savedEnabled;owner.memoryPressureBytes=savedPressure;owner.resumeAfter=savedResume;facade.detach();throw error;
+		}
+		ticket.dispose();if(blocked!=null)blocked.dispose();options.maintenanceMilliseconds=savedBudget;
+		options.frameHeadroomBudget=savedHeadroom;options.shaderWarmupEnabled=savedEnabled;owner.memoryPressureBytes=savedPressure;owner.resumeAfter=savedResume;facade.detach();
+	}
+}
+
+private class BatchShaderProbe implements gx.rendering.IBatchShaderObserver {
+	var previous:gx.rendering.IBatchShaderObserver;
+	public var uses=0;
+	public var compilations=0;
+	public function new(previous:gx.rendering.IBatchShaderObserver)this.previous=previous;
+	public function batchShaderUsed(mode:TextureBatchMode,samplers:Int):Void {
+		uses++;if(previous!=null)previous.batchShaderUsed(mode,samplers);
+	}
+	public function batchShaderCompiled(mode:TextureBatchMode,samplers:Int,milliseconds:Float):Void {
+		compilations++;if(previous!=null)previous.batchShaderCompiled(mode,samplers,milliseconds);
+	}
+}

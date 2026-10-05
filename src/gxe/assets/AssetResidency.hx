@@ -37,6 +37,24 @@ class AssetResidency {
 	private var localOptions = new AssetResidencyOptions();
 	private var emptyStats = new AssetResidencyStats();
 	public function new() {}
+	/** Declare exact standard batch variants before scene reveal. Enqueues only CPU
+	 * descriptions; preparation runs at safe engine maintenance boundaries. With
+	 * automatic residency/warmup disabled, the ticket still supports explicit prepare().
+	 */
+	public function requestBatchShaders(variants:Array<gx.rendering.BatchShaderVariant>):BatchShaderWarmup {
+		if(runtime==null || variants==null)throw new gx.errors.ArgumentError("Batch shader requests need an attached runtime and variants.");
+		options.validate();
+		var requestedRuntime=runtime;
+		var task=new BatchShaderWarmup(function() {
+			var context=!requestedRuntime.disposed ? requestedRuntime.context : null;
+			return Std.isOfType(context,gx.rendering.IBatchShaderPreparationContext) ? cast context : null;
+		},runtime,options.maxBatchShaderVariants);
+		for(variant in variants)if(!task.add(variant)) {
+			task.dispose();throw new gx.errors.ArgumentError("Batch shader request exceeds its variant bound.");
+		}
+		if(coordinator!=null && task.variantCount>0)coordinator.requestBatchShaders(task);
+		return task;
+	}
 	private function get_enabled():Bool return active;
 	private function set_enabled(value:Bool):Bool {
 		if (active == value) return value;

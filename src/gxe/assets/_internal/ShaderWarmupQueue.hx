@@ -18,11 +18,13 @@ class ShaderWarmupQueue {
 	private var clock:Void->Float;
 	public function new(?clock:Void->Float) this.clock=clock!=null ? clock : TimeTools.nowSeconds;
 	private function get_length():Int return entries.length;
-	public function observe(task:IShaderWarmupTask,now:Float,frame:Int,limit:Int):Void {
+	public function observe(task:IShaderWarmupTask,now:Float,frame:Int,limit:Int,requested:Bool=false):Bool {
 		for(entry in entries)if(entry.task==task) {
-			entry.lastSeen=now;if(entry.frame!=frame){entry.frame=frame;entry.frames++;}return;
+			entry.requested=entry.requested || requested;
+			entry.lastSeen=now;if(entry.frame!=frame){entry.frame=frame;entry.frames++;}return true;
 		}
-		if(entries.length<limit)entries.push(new ShaderWarmupEntry(task,now,frame));
+		if(entries.length>=limit)return false;
+		entries.push(new ShaderWarmupEntry(task,now,frame,requested));return true;
 	}
 	public function remove(task:IShaderWarmupTask):Void {
 		for(entry in entries)if(entry.task==task){entries.remove(entry);break;}
@@ -47,7 +49,7 @@ class ShaderWarmupQueue {
 			}
 			cursor++;
 			if(entry.failed || !entry.task.hasColdShaders(runtime))continue;
-			if(now-entry.firstSeen<options.minimumAgeSeconds || entry.frames<options.minimumUsedFrames)continue;
+			if(!entry.requested && (now-entry.firstSeen<options.minimumAgeSeconds || entry.frames<options.minimumUsedFrames))continue;
 			var start=clock(),remaining=(deadline-start)*1000;
 			if(!allowed || !Math.isFinite(remaining) || remaining<Math.max(options.shaderWarmupEstimateMilliseconds,estimatedMilliseconds)) {
 				deferrals++;continue;
@@ -68,7 +70,9 @@ private class ShaderWarmupEntry {
 	public var frame:Int;
 	public var frames=1;
 	public var failed=false;
-	public function new(task:IShaderWarmupTask,now:Float,frame:Int) {
+	public var requested:Bool;
+	public function new(task:IShaderWarmupTask,now:Float,frame:Int,requested:Bool) {
 		this.task=task;firstSeen=lastSeen=now;this.frame=frame;
+		this.requested=requested;
 	}
 }

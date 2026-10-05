@@ -64,9 +64,11 @@ class AssetResidencyOptions {
 	public var frameHeadroomFraction:Float=.25;
 	/** Small correctness/pressure cleanup opportunity when discretionary headroom is zero. */
 	public var cleanupFloorMilliseconds:Float=.05;
-	/** Prepare 3D shader variants in the same maintenance pass; false keeps lazy/manual compilation. */
+	/** Prepare observed/requested 2D and 3D variants in maintenance; false keeps lazy/manual compilation. */
 	public var shaderWarmupEnabled:Bool=true;
 	public var maxShaderWarmupTasks:Int=32;
+	/** Exact standard 2D variant descriptions retained per readiness job. */
+	public var maxBatchShaderVariants:Int=64;
 	/** Bound participating retained geometry caches; overflow draws uncached. */
 	public var maxGeometryCaches:Int=32;
 	/** Shared runtime retained vertex/index capacities, independent of texture budgets. */
@@ -99,6 +101,7 @@ class AssetResidencyOptions {
 			|| !Math.isFinite(frameHeadroomFraction) || frameHeadroomFraction<=0 || frameHeadroomFraction>1
 			|| !Math.isFinite(cleanupFloorMilliseconds) || cleanupFloorMilliseconds<0
 			|| maxShaderWarmupTasks<1 || maxShaderWarmupTasks>2048
+			|| maxBatchShaderVariants<1 || maxBatchShaderVariants>1024
 			|| maxGeometryCaches<1 || maxGeometryCaches>2048
 			|| maxGeometryBytes<0 || maxGeometryBuffers<0 || maxGeometryBuffers>65536
 			|| maxMemorySources<1 || maxMemorySources>2048

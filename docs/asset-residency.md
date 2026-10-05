@@ -270,6 +270,71 @@ checks actual GL deletion, bounded capacities, fresh uploads, repeated temporary
 draws, instancing, source growth and surrounding 2D pixels. This is not certification
 of physical driver loss, all devices, or hitch-free uploads/deletion.
 
+## Standard 2D shader readiness
+
+The engine observes actually used standard 2D batch variants through GX's optional
+`IBatchShaderPreparationContext`. It remembers bounded exact descriptions and can
+prepare them again after context-generation changes. It does not scan every sampler
+count, guess unseen scenes or change standalone GX's lazy default. Contexts without
+the optional capability keep their existing behavior.
+
+For a known upcoming scene, request its exact variants before revealing it:
+
+```haxe
+var shaders = engine.assets.requestBatchShaders([
+    new gx.rendering.BatchShaderVariant(gx.rendering.TextureBatchMode.MULTI_ARRAY_SAMPLER, 3),
+    new gx.rendering.BatchShaderVariant(gx.rendering.TextureBatchMode.TEXTURE_ARRAY)
+]);
+// At a controlled loading boundary, outside all rendering/capture scopes:
+shaders.prepare(1);
+// Reveal when shaders.ready; dispose the ticket when no longer needed.
+```
+
+`BatchShaderWarmup` is a non-owning readiness ticket. Descriptions are deduplicated;
+`variantCount` reports the unique count. `ready`, `available` and `unsupported` are
+metadata-only queries. Before normal context initialization, `available` is false
+and `unsupported` is empty; do not interpret that as a completed capability check.
+Unsupported requested variants keep `ready` false, so loading UI should offer the
+application's usual fallback rather than wait forever. An empty live request is
+ready. SDF/custom text, filters, 3D and arbitrary materials are outside this ticket.
+
+Declared requests bypass discovery age/use thresholds, not memory-pressure,
+headroom, shared CPU-budget or measured compiler-cost gates. The shared 2D/3D shader
+queue attempts at most one variant per maintenance pass. `backgroundScheduled`
+means the task was accepted by this bounded queue, not that compilation will finish
+within a particular deadline. There are at most `maxShaderWarmupTasks` recorded
+requests and queue entries (32 by default); a request beyond capacity still supports
+manual preparation. A ticket retains at most `maxBatchShaderVariants` unique
+descriptions (64 by default); requests exceeding that bound are rejected.
+
+`prepare(maxPrograms = 1)` activates the owning window and prepares at most that
+many missing exact variants. It bypasses background pacing, not capability or
+render-scope safety, and returns newly prepared variants, not driver work remaining.
+Use it on a loading screen when an indivisible compile cannot fit maintenance.
+Normal backend initialization may precede preparation. It uploads no source
+textures and draws nothing. The ticket remains tied to its original runtime even
+if the asset facade is later moved. Faulted/disposed runtimes cannot prepare.
+`lastError` records preparation failures; a subsequent explicit attempt may retry.
+Automatic failures are not retried every frame.
+
+Disabling `shaderWarmupEnabled` or asset residency removes automatic scheduling,
+not explicit loading preparation or already compiled programs. Context-generation
+changes invalidate readiness. `dispose()` cancels/removes the ticket, not
+context-owned programs; release tickets after loading rather than retaining unused
+requests indefinitely. Observer installation preserves previous hooks and does not
+overwrite later caller overrides when detached.
+
+Readiness is linked program-cache readiness, not a guarantee that deferred driver
+work is finished. The first encounter with an undeclared variant can still compile
+on the drawing path. No policy makes a driver compile interruptible, and no whole
+scene hitch-free claim follows from these APIs.
+
+`BatchShaderWarmupSmoke` checks exact descriptions, bounds, readiness, context changes,
+safe boundaries, failure/retry and scheduling gates. `BatchShaderWarmupGpuOracle`
+checks real native cache reuse, first-draw pixels, no preparation uploads/draws,
+shader-source cleanup, invalidation, pressure and opt-outs. Neither is GPU-time or
+cross-device certification.
+
 ## Tests
 
 The [workload validation review](asset-workload-validation.md) covers short-lived
