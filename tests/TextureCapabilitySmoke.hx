@@ -37,6 +37,7 @@ class TextureCapabilitySmoke {
 		draw();
 		check(context.draws == 3 && observer.rich == 1 && observer.legacy == 0,"Rich callback replaces legacy callback without duplicate events");
 		check(observer.profile.textureSlots == 2 && observer.profile.arraySlots == 0 && observer.breaks == 2,"No-array profile describes actual standalone fallback");
+		check(observer.profile.standardBatchShaders,"Exact standard Material evidence identifies its shader contract");
 		var options = new AssetResidencyOptions(), model = new ResidencyCostModel(options), data = [for(t in textures)t.data];
 		for(frame in 1...3) { model.beginFrame(frame,frame*.1); check(model.observe("actual",data,observer.capacity,observer.breaks,observer.profile),"Actual fallback pressure matches cost simulation"); }
 		check(model.evaluate(data,4096,5632,false).savedDraws == 2,"Estimated page saving agrees with actual batcher baseline");
@@ -48,6 +49,7 @@ class TextureCapabilitySmoke {
 		draw();
 		check(context.draws == 6 && observer.rich == 1,"Unsupported region shadow still supplies identity evidence to a capable observer");
 		check(observer.profile.textureSlots == 4 && observer.profile.arraySlots == 1 && !observer.profile.allowsRegions,"SDF profile distinguishes sampler capacity from region support");
+		check(!observer.profile.standardBatchShaders,"SDF evidence cannot request an unrelated standard shader");
 		model.clear();
 		for(frame in 1...3) { model.beginFrame(frame,frame*.1); model.observe("identity",data,observer.capacity,observer.breaks,observer.profile); }
 		check(!model.evaluate(data,4096,5632,false).accepted && model.evaluate(data,1536,1536,true).savedDraws == 5,"Only supported identity representation earns shadow savings");

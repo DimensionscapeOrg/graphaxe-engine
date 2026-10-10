@@ -86,6 +86,8 @@ class AssetResidencyStats {
 	public var pendingPreparationBytes:Int = 0;
 	public var lastPreparedUploadBytes:Int = 0;
 	public var preparationFailures:Int = 0;
+	/** Publication checks held for forecast standard shaders; not stalled frames or milliseconds. */
+	public var shaderPublicationDeferrals:Int=0;
 	/** Lost managed generations return to original sources and the normal staged admission path. */
 	public var contextResets:Int = 0;
 	public var recoveryRetirements:Int = 0;

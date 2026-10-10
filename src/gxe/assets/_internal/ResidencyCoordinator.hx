@@ -465,7 +465,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				case 3:
 					// Immediate texture promotion does not bypass shader/headroom pacing.
 					shaderWarmup.advance(runtime,now,Math.min(deadline,start+shaderBudget/1000),options,
-						discretionary && runtime!=null && !runtime.isRenderScopeActive());
+						discretionary && (runtime==null || !runtime.isRenderScopeActive()));
 			}
 		}
 		// Explicit warm-up policy: drain already admitted work, but stop on a no-progress
@@ -735,6 +735,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private function nextPreparation():Void {pending=preparationQueue.shift();pendingContext=pending!=null ? pending.context : null;}
 	private function cancelPreparation():Void {
 		if(pending==null)return;
+		if(pending.shaders!=null)pending.shaders.dispose(shaderWarmup);
 		try pendingContext.cancelTextureArrayPreparation(pending.family) catch(_:Dynamic)stats.preparationFailures++;
 		for(record in pending.members){if(record.placement!=null)record.placement.retire();record.placement=null;if(record.replica!=null)record.replica.dispose();record.replica=null;record.pixels=null;record.preparing=false;record.retryAfter=time+options.preparationRetrySeconds;}
 		pending.family.dispose();stats.residentBytes-=pending.bytes;stats.pendingPreparationBytes-=pending.bytes;nextPreparation();
@@ -760,6 +761,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				recordPacking(begin);
 				if(!immediate || pending.buildCursor<pending.members.length)return false;
 			}
+			if(pending.shaders==null)pending.shaders=new ResidencyPublicationShaders([for(record in pending.members)record.data],true);
+			if(!pending.shaders.ready(runtime,preparer,costModel,shaderWarmup,options,stats,time,frame))return false;
 			var budget=stagedBudget(preparer,deadline,pending.family.width*4);
 			if(budget<=0)return false;
 			var uploadStart=TimeTools.nowSeconds();
@@ -779,6 +782,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				cancelPreparation();return false;
 			}
 			// Publish only after all rows are prepared and all sources still match their snapshots.
+			if(!pending.shaders.ready(runtime,preparer,costModel,shaderWarmup,options,stats,time,frame))return false;
 			for(record in pending.members)record.placement=new TexturePlacement(record.data,record.replica.texture,new Rectangle(0,0,record.data.width,record.data.height),
 				runtime!=null ? runtime.painter.invalidateRetainedScene : null);
 			var publicationStart=TimeTools.nowSeconds();
@@ -786,7 +790,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			for(record in pending.members){record.aliasGroup=pending;record.preparing=false;record.pixels=null;record.placedAt=time;}
 			stats.publicationMilliseconds+=(TimeTools.nowSeconds()-publicationStart)*1000;workSerial++;
 			aliases.push(pending);bindingFamilies.set(pending.family,pending.members);stats.promoted+=pending.members.length;stats.totalPromotions+=pending.members.length;
-			stats.pendingPreparationBytes-=pending.bytes;nextPreparation();return true;
+			pending.shaders.dispose(shaderWarmup);stats.pendingPreparationBytes-=pending.bytes;nextPreparation();return true;
 		} catch(error:Dynamic) { stats.preparationFailures++;cancelPreparation();return false; }
 	}
 	private function cancelAliasRefresh(record:ResidencyRecord):Void {
@@ -1003,6 +1007,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private function cancelTreePreparation():Void {
 		if(pendingTree==null)return;
 		var group=pendingTree;
+		if(group.shaders!=null)group.shaders.dispose(shaderWarmup);
 		if(group.backingData!=null)try group.context.cancelTexturePreparation(group.backingData) catch(_:Dynamic)stats.preparationFailures++;
 		for(record in group.members) {
 			if(record.lease!=null)record.lease.release();if(record.placement!=null)record.placement.retire();
@@ -1040,6 +1045,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				}
 				if(!immediate || group.buildCursor<group.members.length)return false;
 			}
+			if(group.shaders==null)group.shaders=new ResidencyPublicationShaders([for(record in group.members)record.data],false);
+			if(!group.shaders.ready(runtime,group.context,costModel,shaderWarmup,options,stats,time,frame))return false;
 			var budget=stagedBudget(group.context,deadline,group.size*4);if(budget<=0)return false;
 			var uploadStart=TimeTools.nowSeconds(),step=group.context.prepareTextureData(group.backingData,budget);
 			if(step.uploadedBytes<0 || step.uploadedBytes>budget || !Math.isFinite(step.allocatedBytes) || step.allocatedBytes<0 || step.allocatedBytes>group.bytes)
@@ -1048,6 +1055,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			if(!step.complete)return false;
 			for(record in group.members)if(!treeSourceMatches(record,group.pma))throw "Tree sources changed during preparation";
 			if(stats.residentBytes>options.maxResidentBytes || group.bytes>options.maxAllocationBytes)throw "Tree reservation allowance changed during preparation";
+			if(!group.shaders.ready(runtime,group.context,costModel,shaderWarmup,options,stats,time,frame))return false;
 			for(record in group.members)record.placement=new TexturePlacement(record.data,record.lease.entry.page.texture,record.region,
 				runtime!=null ? runtime.painter.invalidateRetainedScene : null);
 			var publicationStart=TimeTools.nowSeconds();TexturePlacement.publishBatch([for(record in group.members)record.placement]);
@@ -1055,7 +1063,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		} catch(_:Dynamic) {stats.preparationFailures++;cancelTreePreparation();return false;}
 		for(record in group.members){record.preparing=false;record.treeGroup=group;record.pixels=null;record.placedAt=time;}
 		trees.push(group);indexTree(group);stats.promoted+=group.members.length;stats.totalPromotions+=group.members.length;
-		stats.pendingTreePreparationBytes=0;pendingTree=null;return true;
+		group.shaders.dispose(shaderWarmup);stats.pendingTreePreparationBytes=0;pendingTree=null;return true;
 	}
 	private function treeSourceMatches(record:ResidencyRecord,pma:Bool):Bool return unassigned(record.data)
 		&& record.data.arrayFamily==record.originalFamily && record.data.arrayFamilyLayer==record.originalLayer
@@ -1166,6 +1174,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			: new TexturePlacement(member.record.data,backing,region,invalidate);
 	}
 	private function cancelMigration():Void {
+		if(migration!=null && migration.shaders!=null)migration.shaders.dispose(shaderWarmup);
 		if(migration==null)return;
 		disposeMigration(migration);stats.residentBytes-=migration.bytes;stats.pendingMigrationBytes=0;stats.migrationCancellations++;
 		for(member in migration.members)member.record.retryAfter=time+options.preparationRetrySeconds;
@@ -1207,6 +1216,9 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				recordPacking(begin);
 				if(!immediate || migration.buildCursor<migration.members.length)return false;
 			}
+			if(migration.shaders==null)migration.shaders=new ResidencyPublicationShaders([for(member in migration.members)member.record.data],migration.array);
+			var shaderContext:Dynamic=migration.array ? cast migration.context : cast migration.textureContext;
+			if(!migration.shaders.ready(runtime,shaderContext,costModel,shaderWarmup,options,stats,time,frame))return false;
 			if(migration.array) {
 				var budget=stagedBudget(preparer,deadline,migration.family.width*4);
 				if(budget<=0)return false;
@@ -1228,6 +1240,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			// not just before upload, so publication cannot overwrite a changed caller binding.
 			for(member in migration.members)if(!member.matches() || !migrationEligible(member.record,migration.refresh))throw "Migration sources changed during preparation";
 			if(stats.residentBytes>options.maxResidentBytes || migration.bytes>options.maxAllocationBytes)throw "Migration peak allowance changed during preparation";
+			if(!migration.shaders.ready(runtime,shaderContext,costModel,shaderWarmup,options,stats,time,frame))return false;
 			var value=migration, releases=[for(group in value.cohorts)if(group.family!=null)group.family.family];
 			for(member in value.members)member.placement=migrationPlacement(member,value.array ? member.replica.texture : member.lease.entry.page.texture,
 				value.array ? new Rectangle(0,0,member.width,member.height) : member.region);
@@ -1264,7 +1277,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		for(member in value.members) { member.record.placement=member.placement;member.record.placedAt=time; }
 		stats.promoted+=records.length;stats.lastMigrationReclaimedBytes=value.releasedBytes-value.bytes;
 		if(value.refresh)stats.treeRefreshes++;else stats.migrations++;
-		stats.pendingMigrationBytes=0;migration=null;costModel.clear();nextMigrationTime=time+options.migrationIntervalSeconds;
+		value.shaders.dispose(shaderWarmup);stats.pendingMigrationBytes=0;migration=null;costModel.clear();nextMigrationTime=time+options.migrationIntervalSeconds;
 		return true;
 	}
 	private static function keyFor(data:TextureData):String return data.width + ":" + data.height + ":" + data.premultipliedAlpha;
@@ -1442,6 +1455,7 @@ private class ResidencyRecord {
 	public function new(data:TextureData, time:Float) { this.data = data; firstSeen = lastSeen = time; }
 }
 private class ResidencyTree {
+	public var shaders:ResidencyPublicationShaders;
 	public var size:Int;
 	public var buildCursor:Int=0;
 	public var pixelPlan:gx.textures.TextureAtlasPixelPreparation;
@@ -1464,6 +1478,7 @@ private class ResidencyFamily {
 	}
 }
 private class ResidencyAliasFamily extends ResidencyFamily {
+	public var shaders:ResidencyPublicationShaders;
 	public var retiredReplicas:Array<TextureReplica>=[];
 	public var buildCursor:Int=0;
 	public var context:ITextureArrayPreparationContext;
@@ -1511,6 +1526,7 @@ private class ResidencyMigrationMember {
 	}
 }
 private class ResidencyMigration {
+	public var shaders:ResidencyPublicationShaders;
 	public var refresh:Bool=false;
 	public var buildCursor:Int=0;
 	public var pixelPlan:gx.textures.TextureAtlasPixelPreparation;

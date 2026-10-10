@@ -272,6 +272,40 @@ of physical driver loss, all devices, or hitch-free uploads/deletion.
 
 ## Standard 2D shader readiness
 
+Automatic array promotion, CPU-tree promotion and managed migration now forecast
+standard shader requirements from confirmed ordered draw evidence before uploading
+and publishing their replacement backing. GX's rich pressure observation explicitly
+identifies the exact standard `Material` path. GXE simulates the witnessed texture
+slot segments with the proposed shared backing, including unchanged contextual
+sources, and requests only the resulting exact transport/count variants. It does
+not prepare every sampler count or reinterpret SDF/custom/3D evidence as standard.
+
+A cold supported forecast becomes a dependency in the existing shared shader lane,
+not an inline compile during texture publication. Original source textures (or the
+old managed generation during migration) remain usable while it waits. Built CPU
+data stays unpublished and the replacement's full reservation remains charged under
+existing limits. The initial shader wait does not allocate or upload the new GPU
+backing. Normal staged uploads begin after readiness, with
+another readiness check after adapter acknowledgement before atomic publication.
+Source changes, permission changes, cancellation, pressure and context recovery
+cancel the unpublished work and its queued dependency. Completed/cancelled jobs do
+not own or delete context programs.
+
+Forecasts are bounded by `maxBatchShaderVariants`; overflow cannot be reported as
+an empty ready set. Queue pressure, unsupported requested variants, compile failure
+or insufficient measured headroom may keep a candidate on its original backing.
+Failed jobs do not retry every frame. Disabling shader warmup removes the dependency
+and retains legacy lazy behavior. Backends without the optional preparation
+capability and evidence without the standard shader contract keep their existing
+publication behavior. `shaderPublicationDeferrals` counts waiting checks, not lost
+frames or milliseconds. `Immediate` texture promotion does not bypass shader pacing.
+
+This forecast covers witnessed texture-slot segmentation only. Unseen orderings,
+geometry/vertex-limit splits, SDF, filters, custom materials, particles and 3D shader
+requirements are not certified by it. Observation may expire or become invalid;
+an uncovered future draw retains lazy compilation. Driver compilation remains
+indivisible and first-use driver work can still occur after link readiness.
+
 The engine observes actually used standard 2D batch variants through GX's optional
 `IBatchShaderPreparationContext`. It remembers bounded exact descriptions and can
 prepare them again after context-generation changes. It does not scan every sampler

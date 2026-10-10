@@ -81,17 +81,25 @@ class BatchShaderWarmupGpuOracle {
 	static function queuedChecks(runtime:GraphaxeRuntime,gl:gx._internal.lime.rendering.GLRenderContext,check:Bool->String->Void):Void {
 		var facade=new AssetResidency();facade.attach(runtime);
 		var owner=gxe.assets._internal.ResidencyCoordinator.runtimes.get(runtime),options=owner.options;
+		// Earlier scenes may have contributed cold recovery variants. Make those ready
+		// before measuring this request's per-pass count; do not assume an empty engine.
+		if(owner.observedBatchShaders!=null)owner.observedBatchShaders.prepare(options.maxBatchShaderVariants);
 		var savedBudget=options.maintenanceMilliseconds,savedHeadroom=options.frameHeadroomBudget,savedEnabled=options.shaderWarmupEnabled;
 		var savedPressure=owner.memoryPressureBytes,savedResume=owner.resumeAfter;
-		options.maintenanceMilliseconds=200;options.frameHeadroomBudget=false;options.shaderWarmupEnabled=true;
-		var ticket=facade.requestBatchShaders([new BatchShaderVariant(MULTI_SAMPLER,7),new BatchShaderVariant(MULTI_ARRAY_SAMPLER,7)]);
+		options.maintenanceMilliseconds=Math.max(200,owner.shaderWarmup.estimatedMilliseconds*2+1);options.frameHeadroomBudget=false;options.shaderWarmupEnabled=true;
+		var requested=[new BatchShaderVariant(MULTI_SAMPLER,7),new BatchShaderVariant(MULTI_ARRAY_SAMPLER,7)];
+		var ticket=facade.requestBatchShaders(requested);
 		var blocked:gxe.assets.BatchShaderWarmup=null;
 		function advance(now:Float):Void owner.advance(now,runtime.supportsTextureArrays(),runtime.context.getMaxTextureSize(),cast runtime.context,cast runtime.context,cast runtime.context);
 		try {
+			var cold=0;for(variant in requested)if(!gl.isBatchShaderReady(variant))cold++;
 			var before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
-			check(ticket.backgroundScheduled && gl.batchShaderCompilations-before==1,"Declared need prepares one native variant through shared maintenance");
+			check(ticket.backgroundScheduled && gl.batchShaderCompilations-before==Std.int(Math.min(1,cold)),"Declared need prepares at most one missing native variant through shared maintenance");
+			cold=Std.int(Math.max(0,cold-1));
+			// Explicit diagnostic loading allowance, including the measured first compile.
+			options.maintenanceMilliseconds=Math.max(options.maintenanceMilliseconds,owner.shaderWarmup.estimatedMilliseconds*2+1);
 			before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
-			check(ticket.ready && gl.batchShaderCompilations-before==1,"Next maintenance pass prepares only the remaining variant");
+			check(ticket.ready && gl.batchShaderCompilations-before==Std.int(Math.min(1,cold)),"Next maintenance pass prepares only a still-missing variant");
 			blocked=facade.requestBatchShaders([new BatchShaderVariant(MULTI_SAMPLER,8)]);
 			owner.memoryPressureBytes=0;before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
 			check(!blocked.ready && gl.batchShaderCompilations==before,"Declared shader need still respects memory pressure");
