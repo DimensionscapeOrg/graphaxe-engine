@@ -186,6 +186,27 @@ class ResidencyCostModel {
 		}
 		return true;
 	}
+	/** GPU paths for a renderer's witnessed compatible opaque runs after replacement.
+	 * Bits use ModelShaderVariant.key. No CPU inference and no generic sampler model.
+	 */
+	public function replacementModelShaderMask(selected:Array<TextureData>,array:Bool,domain:String,arraysAllowed:Bool):Int {
+		var chosen=new ObjectMap<TextureData,Bool>(),touched=new ObjectMap<BenefitWindow,Bool>();
+		for(data in selected){chosen.set(data,true);var peers=byData.get(data);if(peers!=null)for(sample in peers)touched.set(sample,true);}
+		var mask=0;
+		function add(kind:Int,count:Int):Void if(count>0)mask|=1<<((kind==1 ? 3 : 2)+(count>1 ? 4 : 0));
+		for(sample in touched.keys())if(sample.instanceLimit>0 && sample.domain==domain
+			&& (sample.capabilities.arraySlots>0)==arraysAllowed && sample.usedFrames>=options.minimumBenefitFrames && valid(sample)) {
+			var replacement={},previous:Dynamic=null,kind=-1,count=0;
+			for(entry in sample.sequence) {
+				var replaces=chosen.exists(entry.data) && (!array || arraysAllowed);
+				var identity:Dynamic=replaces ? replacement : entry.unit,nextKind=replaces ? (array ? 1 : 0) : entry.kind;
+				if(count==0 || identity!=previous || kind!=nextKind || count>=sample.instanceLimit){add(kind,count);count=0;kind=nextKind;previous=identity;}
+				count++;
+			}
+			add(kind,count);
+		}
+		return mask;
+	}
 	private static function matchesSources(sample:BenefitWindow,sources:Array<TextureData>):Bool {
 		if(sample.sequence.length!=sources.length)return false;
 		for(i in 0...sources.length)if(sample.sequence[i].data!=sources[i])return false;

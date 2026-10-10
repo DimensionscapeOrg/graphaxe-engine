@@ -33,11 +33,12 @@ class ShaderWarmupGpuOracle {
 			check(renderer.shaderCompilationCount==2 && fixture.shaderWarmup.length==1,"A draw registers only with the existing runtime coordinator");
 			advance();check(fixture.stats.shaderWarmupCompilations==0,"Ready renderer performs no automatic compilation");
 			renderer.textureArraysEnabled=true;renderer.modelBatchingEnabled=true;
+			advance();check(renderer.shaderCompilationCount==2,"Enabling unused features does not compile unrelated variants automatically");
 			for(_ in 0...4) {
-				var before=renderer.shaderCompilationCount;advance();
-				check(renderer.shaderCompilationCount-before==1,"Maintenance prepares only one missing variant per boundary");
+				var before=renderer.shaderCompilationCount;renderer.warmup(runtime,1);
+				check(renderer.shaderCompilationCount-before==1,"Explicit all-variant loading still prepares at most one program per call");
 			}
-			check(renderer.shaderCompilationCount==6 && fixture.stats.shaderWarmupCompilations==4,"All capability-enabled variants become ready through maintenance");
+			check(renderer.shaderCompilationCount==6 && fixture.stats.shaderWarmupCompilations==0,"Explicit warmup retains full capability coverage without speculative automatic work");
 			advance();check(renderer.shaderCompilationCount==6,"Ready maintenance is idempotent");
 			check(renderer.instanceBuffer==null && !renderer.gpuVertexHandles.iterator().hasNext(),"Warmup creates no geometry or instance buffers");
 			check(fixture.stats.shaderWarmupMilliseconds==0,"No-work pass reports zero warmup time");
@@ -49,6 +50,8 @@ class ShaderWarmupGpuOracle {
 			check(fixture.shaderWarmup.length==0 && !texture.data.disposed,"Disposal cancels scheduling without releasing caller texture");
 			cold=new Basic3DRenderer();cold.textureArraysEnabled=false;cold.modelBatchingEnabled=false;view.renderer=cold;draw();
 			cold.textureArraysEnabled=true;cold.modelBatchingEnabled=true;options.frameHeadroomBudget=true;
+			var requested=new gxe.assets._internal.ModelShaderWarmup([{renderer:cold,mask:2}],runtime.context,runtime.getTextureGenerationContext().getTextureGeneration());
+			fixture.shaderWarmup.observe(requested,TimeTools.nowSeconds(),0,options.maxShaderWarmupTasks,true);
 			fixture.renderStarting(10,1000);advance();
 			check(cold.shaderCompilationCount==2 && fixture.stats.lastCpuBudgetMilliseconds==0,"Known busy capped frame cannot run opportunistic compilation");
 			options.promotionMode=gxe.assets.AssetPromotionMode.Immediate;fixture.renderStarting(10,1000);advance();
@@ -58,7 +61,7 @@ class ShaderWarmupGpuOracle {
 			fixture.memoryPressureBytes=null;advance();check(cold.shaderCompilationCount==2,"Post-pressure cooldown also applies to shader work");
 			fixture.advance(TimeTools.nowSeconds()+options.preparationRetrySeconds+.01,runtime.supportsTextureArrays(),runtime.context.getMaxTextureSize());
 			check(cold.shaderCompilationCount==3,"A later eligible boundary resumes only one variant");
-			cold.dispose();check(fixture.shaderWarmup.length==0,"Second renderer disposal cancels outstanding work");
+			cold.dispose();advance();check(fixture.shaderWarmup.length==0,"Second renderer disposal retires outstanding non-owning dependencies");requested.dispose();
 			check(lime.graphics.opengl.GL.getError()==lime.graphics.opengl.GL.NO_ERROR,"Warmup and rendering leave no GL error");
 		} catch(error:Dynamic)errors.push(Std.string(error));
 		runtime.painter.textureUsageObserver=previous;fixture.finish();root.removeFromParent(true);renderer.dispose();if(cold!=null)cold.dispose();texture.dispose();target.dispose();

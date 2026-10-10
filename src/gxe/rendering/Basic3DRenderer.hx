@@ -37,7 +37,7 @@ import lime.utils.UInt16Array;
  * The renderer keeps the public display tree small while giving `Mesh3D`, `Image3D`,
  * `Surface`, and `Model3D` a shared depth-tested triangle path.
  */
-class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle implements gxe.assets._internal.IShaderWarmupTask implements gxe.assets._internal.IGeometryCacheMaintenance implements gxe.assets.IAssetMemorySource
+class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifecycle implements gxe.assets._internal.IShaderWarmupTask implements gxe.assets._internal.IGeometryCacheMaintenance implements gxe.assets.IAssetMemorySource implements IModelShaderPreparation
 {
 	private static inline var GPU_MAX_DIRECTIONAL_LIGHTS:Int = 4;
 	private static inline var FLOATS_PER_VERTEX:Int = 10;
@@ -85,6 +85,11 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private var pointLights:Array<PointLightRenderState> = [];
 	private var spotLights:Array<SpotLightRenderState> = [];
 	private var activeStats:RenderStats3D;
+	private var modelShaderObserver:IModelShaderUsageObserver;
+	private var arrayShadersAvailable=false;
+	private var automaticShaderMask=0;
+	private static var modelVariants:Array<ModelShaderVariant>=[new ModelShaderVariant(false,false),new ModelShaderVariant(false,true),
+		new ModelShaderVariant(true,false),new ModelShaderVariant(true,true),null,null,new ModelShaderVariant(true,false,true),new ModelShaderVariant(true,true,true)];
 	private var resourceRuntime:gx.runtime.GraphaxeRuntime;
 	private var resourceContext:gx.rendering.ITextureGenerationContext;
 	private var resourceGeneration:Int=-1;
@@ -162,7 +167,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	public function warmup(runtime:gx.runtime.GraphaxeRuntime,maxPrograms:Int=1):Bool {
 		if(disposed)throw new gx.errors.StateError("Cannot warm a disposed 3D renderer.");
 		if(runtime==null || maxPrograms<1)throw new gx.errors.ArgumentError("Warmup needs a runtime and a positive program limit.");
-		if(runtime.isRenderScopeActive())throw new gx.errors.StateError("Warm shaders outside active rendering.");
+		if(runtime.isRenderScopeActive() || (gx.runtime.GraphaxeRuntime.current!=null && gx.runtime.GraphaxeRuntime.current.isRenderScopeActive()))
+			throw new gx.errors.StateError("Warm shaders outside all rendering scopes.");
 		if(runtime.getGPUBackend()!=GPUBackend.OPENGL && runtime.getGPUBackend()!=GPUBackend.WEBGL)
 			throw new gx.errors.StateError("Basic3DRenderer warmup requires an active GL context.");
 		if(runtime.window!=null)runtime.window.activate();
@@ -187,15 +193,50 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	@:dox(hide)
 	public function hasColdShaders(runtime:gx.runtime.GraphaxeRuntime):Bool {
 		var context=runtime.getTextureGenerationContext();
-		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration))return true;
-		var arrays=textureArraysEnabled && runtime.supportsTextureArrays();
-		for(index in 0...2)if((index==0 || arrays) && cpuVariants[index]==null)return true;
-		for(index in 0...(modelBatchingEnabled && canInstance ? 4 : 2))
-			if((index%2==0 || arrays) && gpuVariants[index]==null)return true;
+		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration))return automaticShaderMask!=0;
+		for(key in 0...8)if(automaticShaderMask&(1<<key)!=0) {
+			var variant=modelVariants[key];
+			if((!variant.array || allowsModelTextureArrays()) && (!variant.instanced || allowsModelInstancing()) && !isModelShaderReady(runtime,variant))return true;
+		}
 		return false;
 	}
 	@:dox(hide)
-	public function warmShader(runtime:gx.runtime.GraphaxeRuntime):Void {warmup(runtime,1);}
+	public function warmShader(runtime:gx.runtime.GraphaxeRuntime):Void {
+		if(!canWarmShaders(runtime))return;
+		if(runtime.isRenderScopeActive() || (gx.runtime.GraphaxeRuntime.current!=null && gx.runtime.GraphaxeRuntime.current.isRenderScopeActive()))
+			throw new gx.errors.StateError("Warm model shaders outside all rendering scopes.");
+		if(runtime.window!=null)runtime.window.activate();adoptRuntime(runtime);
+		for(key in 0...8)if(automaticShaderMask&(1<<key)!=0) {
+			var variant=modelVariants[key];
+			if((!variant.array || allowsModelTextureArrays()) && (!variant.instanced || allowsModelInstancing()) && !isModelShaderReady(runtime,variant)) {
+				prepareModelShader(runtime,variant);return;
+			}
+		}
+	}
+	public function getModelShaderDomain():String return evidenceDomain;
+	public function canPrepareModelShaders(runtime:gx.runtime.GraphaxeRuntime):Bool return canWarmShaders(runtime);
+	public function allowsModelTextureArrays():Bool return textureArraysEnabled && arrayShadersAvailable;
+	public function allowsModelInstancing():Bool return modelBatchingEnabled && canInstance;
+	public function isModelShaderReady(runtime:gx.runtime.GraphaxeRuntime,variant:ModelShaderVariant):Bool {
+		if(variant==null || disposed || runtime==null || resourceRuntime!=runtime)return false;
+		var context=runtime.getTextureGenerationContext();
+		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration))return false;
+		if((variant.array && !allowsModelTextureArrays()) || (variant.instanced && !allowsModelInstancing()))return false;
+		return (variant.gpu ? gpuVariants : cpuVariants)[(variant.array ? 1 : 0)+(variant.instanced ? 2 : 0)]!=null;
+	}
+	public function prepareModelShader(runtime:gx.runtime.GraphaxeRuntime,variant:ModelShaderVariant):Bool {
+		if(variant==null || runtime==null)throw new gx.errors.ArgumentError("Model shader preparation needs a runtime and variant.");
+		if(runtime.isRenderScopeActive() || (gx.runtime.GraphaxeRuntime.current!=null && gx.runtime.GraphaxeRuntime.current.isRenderScopeActive()))
+			throw new gx.errors.StateError("Prepare model shaders outside all rendering scopes.");
+		if(disposed || resourceRuntime!=runtime || (runtime.getGPUBackend()!=GPUBackend.OPENGL && runtime.getGPUBackend()!=GPUBackend.WEBGL))return false;
+		if(runtime.window!=null)runtime.window.activate();adoptRuntime(runtime);
+		if((variant.array && !allowsModelTextureArrays()) || (variant.instanced && !allowsModelInstancing()))return false;
+		selectShader(variant.gpu,variant.array,variant.instanced);return true;
+	}
+	private function observeShaderTexture(texture:Texture,gpu:Bool,candidate:Bool,material:Material):Void {
+		if(modelShaderObserver!=null && texture!=null && (material==null || material.samplerState==null || !material.samplerState.repeat))
+			modelShaderObserver.observeModelShaderTexture(this,texture,gpu,candidate);
+	}
 
 	/** Release only renderer-owned buffers/programs. Textures and source geometry stay
 	 * caller-owned. May be called again; a disposed renderer cannot be reused.
@@ -216,6 +257,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			if(resourceRuntime==runtime && (resourceContext!=next || resourceGeneration!=generation))forgetResources(true);
 			else releaseResources();
 			resourceRuntime=runtime;resourceContext=next;resourceGeneration=generation;
+			arrayShadersAvailable=runtime.supportsTextureArrays();
 			instancing=runtime.getGLInstancingContext();
 			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
 		}
@@ -254,6 +296,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	}
 
 	private function forgetResources(lostGeneration:Bool=false):Void {
+		gxe.assets._internal.ResidencyCoordinator.forgetModelShaderEvidence(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetMemory(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetShaders(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetGeometry(resourceRuntime,this);
@@ -265,6 +308,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		vertexBufferBytes=indexBufferBytes=instanceBufferBytes=0;
 		gpuVertexHandles=new ObjectMap();gpuIndexHandles=new ObjectMap();
 		textureBinding.resolve(null);instancing=null;canInstance=false;
+		arrayShadersAvailable=false;modelShaderObserver=null;
 		opaqueItems.resize(0);transparentItems.resize(0);evidenceTextures.resize(0);
 		directionalLights.resize(0);pointLights.resize(0);spotLights.resize(0);
 	}
@@ -312,6 +356,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if (context.backend != GPUBackend.OPENGL && context.backend != GPUBackend.WEBGL) return;
 		if(context.runtime==null)return;
 		adoptRuntime(context.runtime);
+		var usage=context.runtime.painter.textureUsageObserver;
+		modelShaderObserver=Std.isOfType(usage,IModelShaderUsageObserver) ? cast usage : null;
 		if(automaticShaderWarmup)gxe.assets._internal.ResidencyCoordinator.observeShaders(context.runtime,this);
 
 		var projection = new ProjectionParameters();
@@ -663,6 +709,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		}
 
 		var texture = mesh.material != null ? mesh.material.texture : null;
+		observeShaderTexture(texture,false,false,mesh.material);
 		var binding=context.prepareTextureBinding(texture,textureBinding,textureArraysEnabled,true,mesh.material!=null && mesh.material.samplerState!=null && mesh.material.samplerState.repeat);
 		var textureHandle = binding.handle;
 		var textured = textureHandle != null && textureHandle.native != null && (textureHandle.glTarget == GL.TEXTURE_2D || binding.arrayLayer>=0);
@@ -670,6 +717,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		var vertexUpload = vertexFloatCount == uploadVertices.length ? uploadVertices : uploadVertices.subarray(0, vertexFloatCount);
 		var indexUpload = indexData.numIndices == uploadIndices.length ? uploadIndices : uploadIndices.subarray(0, indexData.numIndices);
 
+		automaticShaderMask|=1<<(textured && binding.arrayLayer>=0 ? 1 : 0);
 		cpuShader=selectShader(false,textured && binding.arrayLayer>=0);
 		GL.useProgram(cpuShader.program);
 		GL.bindBuffer(GL.ARRAY_BUFFER, vertexBuffer);
@@ -764,11 +812,21 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		var mesh=item.mesh,indexData=mesh.indexData;
 
 		var texture = mesh.material != null ? mesh.material.texture : null;
+		if(modelShaderObserver!=null) {
+			if(instanceEnd-instanceStart>1) {
+				var previous:gx.textures.TextureData=null;
+				for(i in instanceStart...instanceEnd) {
+					var material=opaqueItems[i].mesh.material,source=material.texture;
+					if(source!=null && source.data!=previous){observeShaderTexture(source,true,true,material);previous=source.data;}
+				}
+			} else observeShaderTexture(texture,true,item.binding!=null,mesh.material);
+		}
 		var binding=item.binding!=null ? item.binding : context.prepareTextureBinding(texture,textureBinding,textureArraysEnabled,true,mesh.material!=null && mesh.material.samplerState!=null && mesh.material.samplerState.repeat);
 		var textureHandle = binding.handle;
 		var textured = textureHandle != null && textureHandle.native != null && (textureHandle.glTarget == GL.TEXTURE_2D || binding.arrayLayer>=0);
 
 		var instanced=instanceEnd-instanceStart>1;
+		automaticShaderMask|=1<<((textured && binding.arrayLayer>=0 ? 3 : 2)+(instanced ? 4 : 0));
 		gpuShader=selectShader(true,textured && binding.arrayLayer>=0,instanced);
 		GL.useProgram(gpuShader.program);
 		GL.bindBuffer(GL.ARRAY_BUFFER, vertexHandle.buffer);

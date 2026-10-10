@@ -153,6 +153,9 @@ Readiness means cached linked programs; drivers may defer additional work until 
 first actual draw, so it does not guarantee hitch-free first use.
 
 Engine-managed renderers also register for opportunistic warmup when drawn.
+Automatic recovery follows variants actually used by that renderer; merely enabling
+arrays or model batching does not compile every possible variant. Explicit
+`warmup(runtime,maxPrograms)` retains its all-enabled-variant loading behavior.
 The runtime's existing maintenance scheduler rotates a fourth shader lane alongside
 cleanup, admission and staged texture work. It attempts at most one missing variant
 per main-frame boundary, after the usual minimum age/observed-frame gates. Explicit
@@ -163,8 +166,55 @@ GX itself remains policy-free, and custom renderers need not implement this feat
 independent opt-outs; disabling asset residency removes its scheduler altogether.
 `maxShaderWarmupTasks` bounds registered renderers (default 32), and idle tasks expire
 under `idleSeconds`. Disposal, runtime transfer and context reset cancel registrations.
-Tasks that have warmed all enabled variants remain observable for later capability
-changes, but do not compile again. Source discovery never compiles programs.
+Tasks whose observed variants are ready remain observable for later use/recovery,
+but do not compile again. Source discovery never compiles programs.
+
+### Shader-aware 3D publication
+
+Texture promotion and migration now wait for exact shader requirements of known 3D
+consumers as well as standard 2D batches. `Basic3DRenderer` implements the optional
+`IModelShaderPreparation` interface: `ModelShaderVariant` selects CPU/GPU transform,
+ordinary/array sampling and (GPU only) instancing. Readiness reads existing metadata
+without compiling, uploading, allocating geometry or querying native driver state.
+`prepareModelShader(runtime,variant)` prepares one exact variant through the normal
+renderer cache at an owning-runtime safe boundary. It activates that window and
+rejects all active render scopes. It requires a renderer already associated with
+that runtime; the existing `warmup()` API can initialize a new renderer. Explicit
+preparation remains available with automatic warmup disabled; opt-out does not
+delete programs or invalidate linked-cache readiness.
+
+The optional `IModelShaderUsageObserver` records actual source use by CPU/billboard,
+ordinary GPU and compatible opaque GPU-candidate paths. This is not evidence of draw
+savings. CPU and non-instanced GPU use can add readiness dependencies but cannot
+justify a texture allocation on their own. Exact post-replacement instanced versus
+singleton GPU requirements come from the existing ordered model evidence and its
+instance limit, scoped to the renderer's stable domain. Partial promotion never
+assumes unselected sources will use the new backing. The same source in two
+renderers needs readiness in both independent caches.
+
+Recent use is bounded independently of the co-use cost history: at most
+`maxShaderWarmupTasks` renderer associations and `maxBenefitEntries` source/renderer
+associations. CPU, ordinary GPU and candidate timestamps expire independently
+under `benefitEvidenceSeconds`; a GPU user cannot keep an obsolete CPU dependency
+alive. Cleanup scans at most `maxScanPerFrame` associations per pass. Renderer
+release/transfer, context reset and coordinator close remove associations. Overflow
+is not completeness certification: untracked/custom uses keep their lazy paths.
+
+Each pending replacement has one bounded, non-owning 3D dependency task in the same
+shared shader queue as 2D and recovery work. One lane attempt prepares at most one
+missing variant across its renderer consumers. Existing headroom, pressure, measured
+compile-cost and queue limits still apply; there is no additional compiler budget.
+Unchanged requirement sets retain failure suppression even when unrelated evidence
+changes. Source cancellation, pressure and generation recovery remove pending tasks;
+renderer/engine opt-outs remove the respective automatic dependencies. The old
+generation stays usable until both 2D and tracked 3D requirements are ready and the
+existing staged upload/source validation/atomic publication complete.
+
+This covers witnessed built-in paths, not arbitrary custom shader requirements or
+unseen changes in geometry/material/order. Unknown/expired candidate evidence is
+not guessed. A partial mixed 2D/array batch can still take a fallback transport
+outside the conservative texture-slot forecast; that is not certified hitch-free.
+Linked readiness never certifies deferred driver work or physical context loss.
 
 Warmup shares the existing CPU deadline and measured frame headroom, with no second
 maintenance allowance. Immediate texture promotion does not bypass shader pacing.
