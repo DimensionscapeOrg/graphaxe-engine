@@ -23,7 +23,7 @@ class BatchShaderWarmupGpuOracle {
 		function check(ok:Bool,label:String):Void {checks++;if(!ok && errors.length<16)errors.push(label);}
 		var context=runtime.context,gl:gx._internal.lime.rendering.GLRenderContext=cast context;
 		var api:gx.rendering.IBatchShaderPreparationContext=cast context,facade=new AssetResidency();facade.attach(runtime);
-		var variants=[new BatchShaderVariant(MULTI_SAMPLER,3),new BatchShaderVariant(MULTI_ARRAY_SAMPLER,3),new BatchShaderVariant(TEXTURE_ARRAY)];
+		var variants=[new BatchShaderVariant(MULTI_SAMPLER,3),new BatchShaderVariant(MULTI_ARRAY_SAMPLER,3),new BatchShaderVariant(TEXTURE_ARRAY),new BatchShaderVariant(SINGLE,1,true)];
 		var job=facade.requestBatchShaders(variants.concat([new BatchShaderVariant(MULTI_SAMPLER,3)]));
 		var target=runtime.createRenderTexture(96,96,true,false,1),sources:Array<Texture>=[],families:Array<TextureArrayFamily>=[];
 		var roots=[new Sprite(),new Sprite(),new Sprite()],previous=api.batchShaderObserver;
@@ -38,14 +38,15 @@ class BatchShaderWarmupGpuOracle {
 				image=new Image(texture);image.x=i*28;roots[1].addChild(image);
 				if(i==0)for(j in 0...2){image=new Image(texture);image.x=j*28;roots[2].addChild(image);}
 			}
-			check(job.variantCount==3,"Public request deduplicates exact variants");
+			roots[0].addChild(new gx.display.Quad(10,10,0xFFFFFF));
+			check(job.variantCount==4,"Public request deduplicates exact variants including fast-quad transport");
 			var before=gl.shaderProgramCompilations,uploads=context.getTextureUploadCount();
 			for(_ in 0...100)for(variant in variants){api.supportsBatchShader(variant);api.isBatchShaderReady(variant);}
 			check(gl.shaderProgramCompilations==before && context.getTextureUploadCount()==uploads,"Metadata queries compile and upload nothing");
 			var cold=0;for(variant in variants)if(!api.isBatchShaderReady(variant))cold++;
 			check(job.prepare(1)<=1,"Loading path prepares at most one missing variant");
 			job.prepare(3);check(job.ready,"All exact native variants ready before reveal");
-			check(gl.shaderProgramCompilations-before==cold && observer.compilations==cold,"Declared preparation uses the normal native program caches");
+			check(gl.shaderProgramCompilations-before==cold && observer.compilations+observer.fastQuadCompilations==cold,"Declared preparation uses the normal native program caches");
 			check(context.getTextureUploadCount()==uploads && observer.uses==0,"Loading preparation draws nothing and uploads no source textures");
 			check(GL.getProgramParameter(gl.multiSamplerPrograms.get(3).program,GL.ATTACHED_SHADERS)==0,"Linked programs do not retain compile-source shader objects");
 			before=gl.shaderProgramCompilations;
@@ -56,7 +57,11 @@ class BatchShaderWarmupGpuOracle {
 				for(i in 0...count)check(actual.getPixel32(i*28+12,12)==(0xFF000000 | (index==0 ? 0x315577+i*0x1930 : 0x537733+(index==2 ? 0 : i)*0x1820)),"Prepared rendering preserves source colors");
 				check(actual.getPixel32(90,90)==0xFF112233,"Prepared rendering preserves background");actual.dispose();
 			}
-			check(gl.shaderProgramCompilations==before && observer.uses>0,"First actual batched draws reuse prepared programs without compile/link");
+			var fastQuad=new gx.display.Quad(10,10,0xFFFFFF),fastQuadMatrix=new Matrix();
+			context.beginFrame(new gx.runtime.Viewport(0,0,96,96),new Matrix(),0,1,false,target.renderTarget);
+			var fastQuadDrew=gl.drawFastQuadMesh(fastQuad,fastQuadMatrix,1);context.endFrame();
+			check(gl.shaderProgramCompilations==before && observer.uses>0 && observer.fastQuadUses>0,"Batched and fast-quad draws reuse prepared programs without compile/link totalDelta="+(gl.shaderProgramCompilations-before)+" batchUses="+observer.uses+" fastQuadUses="+observer.fastQuadUses);
+			check(fastQuadDrew,"Prepared fast-quad transport accepts a compatible native quad");fastQuad.dispose();
 			context.beginFrame(new gx.runtime.Viewport(0,0,96,96),new Matrix(),0,1,false,target.renderTarget);
 			var rejected=false;
 			try job.prepare()catch(_:gx.errors.StateError)rejected=true;
@@ -76,7 +81,8 @@ class BatchShaderWarmupGpuOracle {
 		if(api.batchShaderObserver==observer)api.batchShaderObserver=previous;
 		job.dispose();facade.detach();for(root in roots)root.dispose();for(source in sources)source.dispose();for(family in families)family.dispose();target.dispose();
 		runtime.invalidateRenderStateCache();
-		return {success:errors.length==0,assertions:checks,errors:errors,observedUses:observer.uses,observedCompilations:observer.compilations};
+		return {success:errors.length==0,assertions:checks,errors:errors,observedUses:observer.uses,observedCompilations:observer.compilations,
+			observedFastQuadUses:observer.fastQuadUses,observedFastQuadCompilations:observer.fastQuadCompilations};
 	}
 	static function queuedChecks(runtime:GraphaxeRuntime,gl:gx._internal.lime.rendering.GLRenderContext,check:Bool->String->Void):Void {
 		var facade=new AssetResidency();facade.attach(runtime);
@@ -120,6 +126,8 @@ private class BatchShaderProbe implements gx.rendering.IBatchShaderObserver {
 	var previous:gx.rendering.IBatchShaderObserver;
 	public var uses=0;
 	public var compilations=0;
+	public var fastQuadUses=0;
+	public var fastQuadCompilations=0;
 	public function new(previous:gx.rendering.IBatchShaderObserver)this.previous=previous;
 	public function batchShaderUsed(mode:TextureBatchMode,samplers:Int):Void {
 		uses++;if(previous!=null)previous.batchShaderUsed(mode,samplers);
@@ -127,4 +135,6 @@ private class BatchShaderProbe implements gx.rendering.IBatchShaderObserver {
 	public function batchShaderCompiled(mode:TextureBatchMode,samplers:Int,milliseconds:Float):Void {
 		compilations++;if(previous!=null)previous.batchShaderCompiled(mode,samplers,milliseconds);
 	}
+	public function batchFastQuadUsed():Void {fastQuadUses++;if(previous!=null)previous.batchFastQuadUsed();}
+	public function batchFastQuadCompiled(milliseconds:Float):Void {fastQuadCompilations++;if(previous!=null)previous.batchFastQuadCompiled(milliseconds);}
 }

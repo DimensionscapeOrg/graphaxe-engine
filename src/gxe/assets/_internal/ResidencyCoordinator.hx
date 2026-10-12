@@ -123,6 +123,15 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	public function batchShaderCompiled(mode:gx.rendering.TextureBatchMode,samplers:Int,milliseconds:Float):Void {
 		if(options.shaderWarmupEnabled && owners>0)shaderWarmup.record(milliseconds);
 	}
+	public function batchFastQuadUsed():Void {
+		if(owners<=0 || !options.shaderWarmupEnabled || observedBatchShaders==null)return;
+		var variant=new gx.rendering.BatchShaderVariant(gx.rendering.TextureBatchMode.SINGLE,1,true);
+		if(!observedBatchShaders.contains(variant.key) && !observedBatchShaders.add(variant))return;
+		shaderWarmup.observe(observedBatchShaders,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks);
+	}
+	public function batchFastQuadCompiled(milliseconds:Float):Void {
+		if(options.shaderWarmupEnabled && owners>0)shaderWarmup.record(milliseconds);
+	}
 	private function refreshBatchShaderRequests():Void {
 		var i=0;
 		while(i<batchShaderRequests.length) {
@@ -1358,6 +1367,14 @@ private class BatchShaderObserverLink implements gx.rendering.IBatchShaderObserv
 	public function batchShaderCompiled(mode:gx.rendering.TextureBatchMode,samplers:Int,milliseconds:Float):Void {
 		if(previous!=null)previous.batchShaderCompiled(mode,samplers,milliseconds);
 		if(owner!=null)owner.batchShaderCompiled(mode,samplers,milliseconds);
+	}
+	public function batchFastQuadUsed():Void {
+		if(previous!=null)previous.batchFastQuadUsed();
+		if(owner!=null)owner.batchFastQuadUsed();
+	}
+	public function batchFastQuadCompiled(milliseconds:Float):Void {
+		if(previous!=null)previous.batchFastQuadCompiled(milliseconds);
+		if(owner!=null)owner.batchFastQuadCompiled(milliseconds);
 	}
 }
 

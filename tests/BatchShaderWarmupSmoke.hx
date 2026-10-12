@@ -37,10 +37,13 @@ class BatchShaderWarmupSmoke {
 		task.dispose();check(!task.ready && task.variantCount==0 && !task.canWarmShaders(null),"Disposed tickets release descriptions and cannot schedule");
 		rejected=false;try task.prepare()catch(_:gx.errors.StateError)rejected=true;check(rejected,"Disposed tickets cannot prepare");
 		for(args in [{mode:TextureBatchMode.SINGLE,count:2},{mode:TextureBatchMode.MULTI_SAMPLER,count:1},
-			{mode:TextureBatchMode.MULTI_ARRAY_SAMPLER,count:257},{mode:(cast 99:TextureBatchMode),count:1}]) {
-			rejected=false;try new BatchShaderVariant(args.mode,args.count)catch(_:gx.errors.ArgumentError)rejected=true;
+			{mode:TextureBatchMode.MULTI_ARRAY_SAMPLER,count:257},{mode:(cast 99:TextureBatchMode),count:1},
+			{mode:TextureBatchMode.MULTI_SAMPLER,count:2,fastQuad:true}]) {
+			rejected=false;try new BatchShaderVariant(args.mode,args.count,Reflect.field(args,"fastQuad")==true)catch(_:gx.errors.ArgumentError)rejected=true;
 			check(rejected,"Invalid transport/count rejected");
 		}
+		var regularSingle=new BatchShaderVariant(TextureBatchMode.SINGLE),fastSingle=new BatchShaderVariant(TextureBatchMode.SINGLE,1,true);
+		check(regularSingle.key!=fastSingle.key && fastSingle.fastQuad,"Fast-quad shader has an independent exact variant key");
 		var options=new AssetResidencyOptions(),clock=0.0,queue=new ShaderWarmupQueue(function()return clock);
 		context=new BatchShaderFixture();current=context;task=new BatchShaderWarmup(function()return current,null,3);task.add(a);task.add(b);
 		check(queue.observe(task,0,0,1,true),"Declared need can enter the same bounded queue");
@@ -72,10 +75,14 @@ class BatchShaderWarmupSmoke {
 		check(wrapped.uses==1 && previous.uses==1 && owner.observedBatchShaders.variantCount==1,"Wrapped hooks forward once after rebind, without recursion");
 		context.batchShaderObserver.batchShaderCompiled(MULTI_SAMPLER,3,2);
 		check(wrapped.compilations==1 && previous.compilations==1,"Compilation observation preserves the immutable hook chain");
+		context.batchShaderObserver.batchFastQuadUsed();
+		check(wrapped.fastQuadUses==1 && previous.fastQuadUses==1 && owner.observedBatchShaders.variantCount==2,"Fast-quad usage joins the same bounded recovery request");
+		context.batchShaderObserver.batchFastQuadCompiled(1);
+		check(wrapped.fastQuadCompilations==1 && previous.fastQuadCompilations==1,"Fast-quad compilation timing preserves the immutable hook chain");
 		options.shaderWarmupEnabled=false;owner.bindBatchShaderContext(cast context);
 		check(context.batchShaderObserver==wrapped,"Owned hook removal restores the exact previous override");
 		context.batchShaderObserver.batchShaderUsed(MULTI_SAMPLER,4);
-		check(owner.observedBatchShaders.variantCount==1 && wrapped.uses==2 && previous.uses==2,"Retained inactive hooks cannot update a detached owner");
+		check(owner.observedBatchShaders.variantCount==2 && wrapped.uses==2 && previous.uses==2,"Retained inactive hooks cannot update a detached owner");
 		for(_ in 0...3) {
 			options.shaderWarmupEnabled=true;owner.bindBatchShaderContext(cast context);
 			options.shaderWarmupEnabled=false;owner.bindBatchShaderContext(cast context);
@@ -90,9 +97,13 @@ private class BatchObserverFixture implements gx.rendering.IBatchShaderObserver 
 	var previous:gx.rendering.IBatchShaderObserver;
 	public var uses=0;
 	public var compilations=0;
+	public var fastQuadUses=0;
+	public var fastQuadCompilations=0;
 	public function new(?previous:gx.rendering.IBatchShaderObserver)this.previous=previous;
 	public function batchShaderUsed(mode:TextureBatchMode,samplers:Int):Void {uses++;if(previous!=null)previous.batchShaderUsed(mode,samplers);}
 	public function batchShaderCompiled(mode:TextureBatchMode,samplers:Int,milliseconds:Float):Void {compilations++;if(previous!=null)previous.batchShaderCompiled(mode,samplers,milliseconds);}
+	public function batchFastQuadUsed():Void {fastQuadUses++;if(previous!=null)previous.batchFastQuadUsed();}
+	public function batchFastQuadCompiled(milliseconds:Float):Void {fastQuadCompilations++;if(previous!=null)previous.batchFastQuadCompiled(milliseconds);}
 }
 
 private class BatchShaderFixture implements gx.rendering.IBatchShaderPreparationContext {

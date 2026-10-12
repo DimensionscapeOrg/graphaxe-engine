@@ -22,14 +22,22 @@ class PublicationShaderSmoke {
 		model.beginFrame(1,0);model.observe("ordered",data,2,2,caps);
 		var variants=model.replacementBatchShaders(data,true,64);
 		check(variants.length==1 && variants[0].mode==TEXTURE_ARRAY,"Complete array replacement forecasts one standard array shader");
-		variants=model.replacementBatchShaders(data.slice(0,2),false,64);
-		check(variants.length==2 && variants[0].mode==SINGLE && variants[1].mode==MULTI_SAMPLER && variants[1].samplers==2,"Partial tree replacement forecasts exact remaining 2D segments");
-		check(model.replacementBatchShaders(data.slice(0,2),false,1)==null,"Forecast bound overflow cannot masquerade as empty readiness");
+		var partialModel=new ResidencyCostModel(options);partialModel.beginFrame(2,.1);partialModel.observe("partial-array-fallback",data,2,2,caps);
+		variants=partialModel.replacementBatchShaders(data.slice(0,5),true,64);
+		var fastQuad=false;for(variant in variants)if(variant.fastQuad)fastQuad=variant.mode==SINGLE && variant.samplers==1;
+		check(fastQuad,"Partial array replacement prepares the single-quad fallback left by its 2D segment");
+		partialModel.clear();partialModel.beginFrame(3,.2);partialModel.observe("partial-tree-fallback",data,2,2,caps);
+		variants=partialModel.replacementBatchShaders(data.slice(0,2),false,64);
+		var single=false,multi=false;fastQuad=false;for(variant in variants){if(!variant.fastQuad && variant.mode==SINGLE)single=true;if(!variant.fastQuad && variant.mode==MULTI_SAMPLER && variant.samplers==2)multi=true;if(variant.fastQuad)fastQuad=true;}
+		check(variants.length==3 && single && multi && fastQuad,"Partial tree replacement forecasts its 2D segments and fast-quad fallback");
+		check(partialModel.replacementBatchShaders(data.slice(0,2),false,1)==null,"Forecast bound overflow cannot masquerade as empty readiness");
+		partialModel.clear();
 		var queue=new ShaderWarmupQueue(),stats=new AssetResidencyStats(),context=new PublicationShaderFixture();
 		var gate=new ResidencyPublicationShaders(data,true);
 		check(!gate.ready(null,context,model,queue,options,stats,0,1) && context.compiles==0 && queue.length==1,"Cold publication queues descriptions, never compiles synchronously");
 		queue.advance(null,0,gx.utils.TimeTools.nowSeconds()+1,options,true);
-		check(context.compiles==1 && gate.ready(null,context,model,queue,options,stats,0,1),"Safe shader lane unlocks the publication dependency");
+		var gateReady=gate.ready(null,context,model,queue,options,stats,0,1);
+		check(context.compiles==1 && gateReady,"Safe shader lane unlocks the publication dependency compiles="+context.compiles+" ready="+gateReady);
 		gate.dispose(queue);check(queue.length==0 && context.compiles==1,"Cancellation removes queue entries without deleting programs");
 		context.invalidate();check(!gate.ready(null,context,model,queue,options,stats,0,1),"Generation invalidation cannot reuse old readiness");
 		options.shaderWarmupEnabled=false;
@@ -84,9 +92,9 @@ class PublicationShaderSmoke {
 			check(manager.stats.promoted==0 && manager.stats.shaderPublicationDeferrals>0 && context.compiles==0,"Cold shader defers automatic "+(tree ? "tree" : "array")+" publication");
 			check(context.uploads==0 && sources[0].data.placement==null,"Waiting does not upload or overwrite the original sources");
 			// Controlled loading interval; automatic production budgets were not enlarged.
-			manager.shaderWarmup.advance(null,.1,gx.utils.TimeTools.nowSeconds()+2,options,true);
+			for(_ in 0...2)manager.shaderWarmup.advance(null,.1,gx.utils.TimeTools.nowSeconds()+2,options,true);
 			manager.advance(.2,!tree,4096,context,context,context);
-			check(manager.stats.promoted==4 && sources[0].data.placement.valid && context.compiles==1,"Ready programs permit complete automatic publication");
+			check(manager.stats.promoted==4 && sources[0].data.placement.valid && context.compiles==(tree ? 2 : 1),"Ready programs permit complete automatic publication with the declared fast-quad fallback tree="+tree+" promoted="+manager.stats.promoted+" compiles="+context.compiles+" placement="+(sources[0].data.placement!=null));
 			manager.close();for(t in sources)t.dispose();
 		}
 		// Opt-out/dirty source while waiting cancels the dependency and reservation.

@@ -212,9 +212,12 @@ existing staged upload/source validation/atomic publication complete.
 
 This covers witnessed built-in paths, not arbitrary custom shader requirements or
 unseen changes in geometry/material/order. Unknown/expired candidate evidence is
-not guessed. A partial mixed 2D/array batch can still take a fallback transport
-outside the conservative texture-slot forecast; that is not certified hitch-free.
-Linked readiness never certifies deferred driver work or physical context loss.
+not guessed. The forecast also prepares GX's standalone fast-quad shader when a
+changed placement leaves a single ordinary 2D source segment. That shader has its
+own `BatchShaderVariant(SINGLE, 1, true)` key and cache readiness; preparing the
+ordinary `SINGLE` batch does not imply it is ready. Other geometry/material splits
+remain outside the texture-slot forecast. Linked readiness never certifies deferred
+driver work or physical context loss.
 
 Warmup shares the existing CPU deadline and measured frame headroom, with no second
 maintenance allowance. Immediate texture promotion does not bypass shader pacing.
@@ -381,6 +384,8 @@ and `unsupported` is empty; do not interpret that as a completed capability chec
 Unsupported requested variants keep `ready` false, so loading UI should offer the
 application's usual fallback rather than wait forever. An empty live request is
 ready. SDF/custom text, filters, 3D and arbitrary materials are outside this ticket.
+The optional `fastQuad` variant prepares the standalone quad program without creating
+its vertex buffer; the buffer remains lazy until a quad is actually drawn.
 
 Declared requests bypass discovery age/use thresholds, not memory-pressure,
 headroom, shared CPU-budget or measured compiler-cost gates. The shared 2D/3D shader

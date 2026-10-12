@@ -136,6 +136,7 @@ class ResidencyCostModel {
 		return {accepted:(saved > 0 && ratio >= options.minimumBenefitCostRatio) || compact,savedDraws:saved,ratio:ratio,bytes:bytes};
 	}
 	/** Exact standard variants predicted by witnessed texture-slot segmentation.
+	 * Changed sequences that leave one ordinary 2D source also require the fast-quad fallback.
 	 * Null means the bounded description set overflowed, not an empty/ready plan.
 	 * SDF, custom, legacy and 3D evidence cannot justify standard shader preparation.
 	 * Geometry/material splits and unseen future orders remain outside this forecast.
@@ -147,28 +148,29 @@ class ResidencyCostModel {
 			if(adjacent!=null)for(sample in adjacent)touched.set(sample,true);
 		}
 		var variants:Array<gx.rendering.BatchShaderVariant>=[],keys=new haxe.ds.IntMap<Bool>();
-		function add(kind:Int,count:Int):Bool {
+		function add(kind:Int,count:Int,fastQuad:Bool=false):Bool {
 			if(count==0)return true;
 			if(count>256)return false;
 			var mode:gx.rendering.TextureBatchMode=kind==1 ? (count==1 ? TEXTURE_ARRAY : MULTI_ARRAY_SAMPLER) : (count==1 ? SINGLE : MULTI_SAMPLER);
-			var key=(cast mode:Int)*257+count;if(keys.exists(key))return true;
+			var variant=new gx.rendering.BatchShaderVariant(mode,count,fastQuad),key=variant.key;if(keys.exists(key))return true;
 			if(variants.length>=limit)return false;
-			variants.push(new gx.rendering.BatchShaderVariant(mode,count));keys.set(key,true);return true;
+			variants.push(variant);keys.set(key,true);return true;
 		}
 		for(sample in touched.keys())if(sample.instanceLimit==0 && sample.capabilities!=null && sample.capabilities.standardBatchShaders
 			&& sample.usedFrames>=options.minimumBenefitFrames && valid(sample)) {
-			var caps=sample.capabilities,slots=new ObjectMap<Dynamic,Bool>(),count=0,kind=-1,replacement={};
+			var caps=sample.capabilities,slots=new ObjectMap<Dynamic,Bool>(),count=0,kind=-1,replacement={},changed=false;
+			for(entry in sample.sequence)if(selectedSet.exists(entry.data) && (array ? caps.arraySlots>0 : caps.allowsRegions)){changed=true;break;}
 			for(entry in sample.sequence) {
 				var replaces=selectedSet.exists(entry.data) && (array ? caps.arraySlots>0 : caps.allowsRegions);
 				var nextKind=replaces ? (array ? 1 : 0) : entry.kind,identity:Dynamic=replaces ? replacement : entry.unit;
 				var capacity=nextKind==1 ? caps.arraySlots : caps.textureSlots;
 				if(kind!=nextKind || (!slots.exists(identity) && count>=capacity)) {
-					if(!add(kind,count))return null;
+					if(!add(kind,count) || (changed && kind==0 && count==1 && !add(kind,count,true)))return null;
 					slots=new ObjectMap();count=0;kind=nextKind;
 				}
 				if(!slots.exists(identity)){slots.set(identity,true);count++;}
 			}
-			if(!add(kind,count))return null;
+			if(!add(kind,count) || (changed && kind==0 && count==1 && !add(kind,count,true)))return null;
 		}
 		variants.sort(function(a,b)return a.key-b.key);return variants;
 	}
