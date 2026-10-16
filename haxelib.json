@@ -8,6 +8,7 @@
   "classPath": "src",
   "releasenote": "Initial scaffold with RenderView, View3D, and basic 3D scene primitives.",
   "dependencies": {
-    "graphaxe": ""
+    "graphaxe": "",
+    "emitter": "2.0.0"
   }
 }

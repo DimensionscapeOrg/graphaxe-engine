@@ -1,7 +1,8 @@
 package gxe.physics.two;
 
-import gx.events.EventEmitter;
-import gx.events.Signal1;
+import emitter.Emitter;
+import emitter.Events;
+import emitter.Signal1;
 import gx.math.Point;
 import gxe.physics.two._internal.IPhysicsWorld2DBackend;
 import gxe.physics.two._internal.PhysicsBackends2D;
@@ -20,7 +21,8 @@ class World2D
 	public var backendKind(default, null):PhysicsBackendKind2D;
 	public var capabilities(default, null):PhysicsCapabilities2D;
 	public var bodies(default, null):Array<Body2D>;
-	public var events(default, null):EventEmitter;
+	/** The world's contact signals (`BEGIN_CONTACT`, `END_CONTACT`): listen with `events.on`. */
+	public var events(default, null):Events;
 
 	@:dox(hide) public var backend(default, null):IPhysicsWorld2DBackend;
 
@@ -32,7 +34,7 @@ class World2D
 		gravity = this.options.gravity.clone();
 		appliedGravity = gravity.clone();
 		bodies = [];
-		events = new EventEmitter();
+		events = new Emitter().events;
 
 		var backendFactory = PhysicsBackends2D.select(this.options.backend);
 		backendKind = backendFactory.kind;
@@ -62,7 +64,7 @@ class World2D
 			backend = null;
 		}
 
-		events.removeAllListeners();
+		events.clear();
 	}
 
 	public function setGravity(x:Float, y:Float):World2D
