@@ -44,6 +44,9 @@ class ResidencyMemoryCollector {
 		if(data.pixels!=null && !pixels.exists(data.pixels)) {
 			pixels.set(data.pixels,true);result.managedCpuBytes+=data.pixels.length;
 		}
+		if(data.compressed!=null)for(level in data.compressed.levels)if(level!=null && level.bytes!=null && !pixels.exists(level.bytes)) {
+			pixels.set(level.bytes,true);result.managedCpuBytes+=level.bytes.length;
+		}
 		if(memory!=null) {
 			var bytes=memory.getTextureDataMemoryBytes(data);
 			result.managedGpuBytes+=bytes;if(pending)result.pendingManagedGpuBytes+=bytes;
@@ -60,5 +63,12 @@ class ResidencyMemoryCollector {
 	}
 	public function family(value:TextureArrayFamily,pending:Bool):Void {
 		if(value!=null)for(i in 0...value.layerCount)backing(value.getTextureDataAt(i),pending);
+	}
+	public function replica(value:gx.textures.TextureReplica,pending:Bool):Void {
+		if(value==null || value.texture==null)return;
+		backing(value.texture.data,pending);
+		for(bytes in value.snapshot.bytes)if(bytes!=null && !pixels.exists(bytes)) {
+			pixels.set(bytes,true);result.managedCpuBytes+=bytes.length;
+		}
 	}
 }

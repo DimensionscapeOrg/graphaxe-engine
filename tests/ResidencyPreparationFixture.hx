@@ -8,7 +8,9 @@ import gx.textures._internal.TexturePixelPreparation;
 import gx.textures._internal.TextureLayerPreparation;
 
 /** Test adapter only: real row plans and allocation-only acknowledgements, no graphics device. */
-class ResidencyPreparationFixture implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITextureGenerationContext {
+class ResidencyPreparationFixture implements gx.rendering.ICompressedTextureArrayPreparationContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITextureGenerationContext {
+	public var compressedSupported:Bool=true;
+	public function supportsCompressedTextureArray(data:TextureData):Bool return compressedSupported && gx.textures.TexturePayloadSnapshot.canBorrow(data);
 	var generation=0;
 	public function getTextureGeneration():Int return generation;
 	public function invalidate():Void {
@@ -29,10 +31,10 @@ class ResidencyPreparationFixture implements gx.rendering.ITextureArrayPreparati
 	public function prepareTextureArray(family:TextureArrayFamily,budget:Int):TextureArrayPreparationStep {
 		calls++;if(stalled)return new TextureArrayPreparationStep(false);
 		var plan=arrays.get(family);
-		if(plan==null){arrays.set(family,new TextureArrayPreparation(family));allocations++;return new TextureArrayPreparationStep(false,0,family.width*1.0*family.height*family.layerCount*4);}
+		if(plan==null){plan=new TextureArrayPreparation(family);arrays.set(family,plan);allocations++;return new TextureArrayPreparationStep(false,0,plan.byteLength);}
 		if(!plan.matches())throw "Fixture array changed";
 		var bytes=0,part=plan.next(budget);
-		while(part!=null){bytes+=Std.int(part.rect.width*part.rect.height*4);plan.acknowledge(part);part=plan.next(budget-bytes);}
+		while(part!=null){bytes+=part.byteLength;plan.acknowledge(part);part=plan.next(budget-bytes);}
 		if(bytes>0)uploads++;if(plan.complete){for(i in 0...plan.sources.length)if(plan.sources[i]!=null)acknowledged.set(plan.sources[i],plan.revisions[i]);ready();}return new TextureArrayPreparationStep(plan.complete,bytes);
 	}
 	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {arrays.remove(family);}

@@ -180,6 +180,7 @@ class ResidencyCostModel {
 		for (entry in sample.sequence) {
 			var data = entry.data;
 			if (data.disposed || data.automaticBatching != entry.automatic || data.contentRevision != entry.revision
+				|| (entry.payload!=null && !entry.payload.matches())
 				|| data.width != entry.width || data.height != entry.height || data.premultipliedAlpha != entry.pma
 				|| data.arrayFamily != entry.family || data.arrayFamilyLayer != entry.layer || data.allowFamilyPlacement != entry.consent
 				|| unit(data,sample.capabilities,sample.instanceLimit>0) != entry.unit) {
@@ -290,6 +291,7 @@ private class BenefitWindow {
 }
 @:access(gxe.assets._internal.ResidencyCostModel)
 private class BenefitEntry {
+	public var payload:gx.textures.TexturePayloadSnapshot;
 	public var data:TextureData;
 	public var revision:Int;
 	public var width:Int;
@@ -303,6 +305,7 @@ private class BenefitEntry {
 	public var kind:Int;
 	public function new(data:TextureData, capabilities:TextureBatchCapabilities,external:Bool) {
 		this.data = data; revision = data.contentRevision; width = data.width; height = data.height;
+		if(data.isCompressed() && gx.textures.TexturePayloadSnapshot.canBorrow(data))payload=new gx.textures.TexturePayloadSnapshot(data);
 		pma = data.premultipliedAlpha; family = data.arrayFamily; layer = data.arrayFamilyLayer;
 		consent = data.allowFamilyPlacement; automatic=data.automaticBatching; unit = ResidencyCostModel.unit(data,capabilities,external);
 		var backing = ResidencyCostModel.backingData(data,capabilities,external);

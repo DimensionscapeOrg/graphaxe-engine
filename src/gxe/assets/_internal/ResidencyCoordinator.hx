@@ -20,6 +20,7 @@ import gx.textures.TextureTreeOptions;
 import gx.textures.TextureTreeLease;
 import gx.textures.TexturePlacement;
 import gx.textures.TextureReplica;
+import gx.textures.TexturePayloadSnapshot;
 import gx.textures._internal.ShelfAtlasPacker;
 import gx.math.Rectangle;
 import gx.utils.TimeTools;
@@ -237,15 +238,15 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	/** On-demand only. Includes current originals, authored families and unpublished work. */
 	public function inspectMemory(context:RenderContext,?rendererCollector:gxe.assets.AssetMemoryCollector):gxe.assets.AssetResidencyMemoryStats {
 		var collector=new ResidencyMemoryCollector(context);
-		for(record in records) {collector.source(record.data);collector.sourcePixels(record.pixels);}
-		if(migration!=null)for(member in migration.members)collector.sourcePixels(member.pixels);
+		for(record in records) {collector.source(record.data);collector.sourcePixels(record.pixels);if(record.payload!=null)for(bytes in record.payload.bytes)collector.sourcePixels(bytes);}
+		if(migration!=null)for(member in migration.members) {collector.sourcePixels(member.pixels);if(member.payload!=null)for(bytes in member.payload.bytes)collector.sourcePixels(bytes);}
 		// Collect sources before replicas: sharing a Bytes object is not a CPU allocation.
 		for(record in records)if(record.replica!=null && record.replica.texture!=null)
-			collector.backing(record.replica.texture.data,record.preparing);
+			collector.replica(record.replica,record.preparing);
 		for(group in families)collector.family(group.family,false);
 		for(group in aliases) {
 			collector.family(group.family,false);
-			for(replica in group.retiredReplicas)if(replica.texture!=null)collector.backing(replica.texture.data,false);
+			for(replica in group.retiredReplicas)collector.replica(replica,false);
 		}
 		for(group in trees)collector.backing(group.backingData,false);
 		if(pending!=null)collector.family(pending.family,true);
@@ -258,7 +259,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			collector.family(migration.family,true);collector.backing(migration.backingData,true);
 			for(member in migration.members) {
 				if(member.lease!=null)collector.backing(member.lease.entry.page.texture.data,true);
-				if(member.replica!=null && member.replica.texture!=null)collector.backing(member.replica.texture.data,true);
+				collector.replica(member.replica,true);
 			}
 		}
 		collector.result.reservedManagedBytes=stats.residentBytes;
@@ -682,7 +683,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				}
 			}
 			if (arraysSupported && peers.length >= 2) {
-				var bytes = peers[0].data.width * peers[0].data.height * 4;
+				var bytes = TexturePayloadSnapshot.storageBytes(peers[0].data);
 				var count = Std.int(Math.min(peers.length, options.maxLayersPerFamily));
 				count = Std.int(Math.min(count, Math.floor((options.maxResidentBytes - stats.residentBytes) / bytes)));
 				if (count >= 2 && peers[0].data.width <= maxTextureSize && peers[0].data.height <= maxTextureSize) {
@@ -694,7 +695,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 						var denied=false;
 						if (!estimate(peers.slice(0,count),bytes*count,bytes*count,true).accepted) { treeFallback=true;denied=true; }
 						else if(bytes*count>options.maxAllocationBytes){stats.allocationLimitSkips++;denied=true;}
-						else if(preparer==null){stats.preparationCapabilitySkips++;denied=true;}
+						else if(!canPrepare(peers[0].data,preparer)){stats.preparationCapabilitySkips++;denied=true;}
 						else if(pendingTree==null && migration==null)startPreparation(peers,count,bytes,preparer);
 						if(denied && options.rejectedCandidateRetrySeconds>0)
 							arrayRejections.set(key,new AdmissionRejection(peers,count,now+options.rejectedCandidateRetrySeconds,admissionRevision,treeFallback));
@@ -746,6 +747,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			record.originalFamily=record.data.arrayFamily;record.originalLayer=record.data.arrayFamilyLayer;
 			record.producerConsent=record.data.allowFamilyPlacement;record.revision=record.data.contentRevision;
 			record.pixels=record.data.pixels;
+			record.payload=record.data.isCompressed() ? new TexturePayloadSnapshot(record.data) : null;
 			record.width=record.data.width;record.height=record.data.height;
 		}
 		for(record in members){record.preparing=true;record.queued=false;}
@@ -759,7 +761,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		if(pending==null)return;
 		if(pending.shaders!=null)pending.shaders.dispose(shaderWarmup);
 		try pendingContext.cancelTextureArrayPreparation(pending.family) catch(_:Dynamic)stats.preparationFailures++;
-		for(record in pending.members){if(record.placement!=null)record.placement.retire();record.placement=null;if(record.replica!=null)record.replica.dispose();record.replica=null;record.pixels=null;record.preparing=false;record.retryAfter=time+options.preparationRetrySeconds;}
+		for(record in pending.members){if(record.placement!=null)record.placement.retire();record.placement=null;if(record.replica!=null)record.replica.dispose();record.replica=null;record.pixels=null;record.payload=null;record.preparing=false;record.retryAfter=time+options.preparationRetrySeconds;}
 		pending.family.dispose();stats.residentBytes-=pending.bytes;stats.pendingPreparationBytes-=pending.bytes;nextPreparation();
 	}
 	private function advancePreparation(arrays:Bool,preparer:ITextureArrayPreparationContext,deadline:Float):Bool {
@@ -768,7 +770,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			var data=record.data;
 			if(!unassigned(data) || data.width!=record.width || data.height!=record.height || data.premultipliedAlpha!=pending.members[0].data.premultipliedAlpha
 				|| data.arrayFamily!=record.originalFamily || data.arrayFamilyLayer!=record.originalLayer
-				|| data.allowFamilyPlacement!=record.producerConsent || data.contentRevision!=record.revision || data.pixels!=record.pixels || time-record.lastSeen>=options.idleSeconds) {
+				|| data.allowFamilyPlacement!=record.producerConsent || data.contentRevision!=record.revision || data.pixels!=record.pixels
+				|| (record.payload!=null && !record.payload.matches()) || time-record.lastSeen>=options.idleSeconds) {
 				cancelPreparation();return false;
 			}
 		}
@@ -785,7 +788,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			}
 			if(pending.shaders==null)pending.shaders=new ResidencyPublicationShaders([for(record in pending.members)record.data],true);
 			if(!pending.shaders.ready(runtime,preparer,costModel,shaderWarmup,options,stats,time,frame,modelShaders))return false;
-			var budget=stagedBudget(preparer,deadline,pending.family.width*4);
+			var budget=stagedBudget(preparer,deadline,TexturePayloadSnapshot.firstRowBytes(pending.members[0].data));
 			if(budget<=0)return false;
 			var uploadStart=TimeTools.nowSeconds();
 			var step=preparer.prepareTextureArray(pending.family,budget);
@@ -800,7 +803,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			if(stats.residentBytes>options.maxResidentBytes || pending.bytes>options.maxAllocationBytes){cancelPreparation();return false;}
 			for(record in pending.members)if(!unassigned(record.data) || !compatible(record.data,pending.family)
 				|| record.data.arrayFamily!=record.originalFamily || record.data.arrayFamilyLayer!=record.originalLayer
-				|| record.data.allowFamilyPlacement!=record.producerConsent || record.data.contentRevision!=record.replica.revision || record.data.pixels!=record.pixels) {
+				|| record.data.allowFamilyPlacement!=record.producerConsent || record.data.contentRevision!=record.replica.revision || record.data.pixels!=record.pixels
+				|| (record.payload!=null && !record.payload.matches())) {
 				cancelPreparation();return false;
 			}
 			// Publish only after all rows are prepared and all sources still match their snapshots.
@@ -809,7 +813,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				runtime!=null ? runtime.painter.invalidateRetainedScene : null);
 			var publicationStart=TimeTools.nowSeconds();
 			TexturePlacement.publishBatch([for(record in pending.members)record.placement]);
-			for(record in pending.members){record.aliasGroup=pending;record.preparing=false;record.pixels=null;record.placedAt=time;}
+			for(record in pending.members){record.aliasGroup=pending;record.preparing=false;record.pixels=null;record.payload=null;record.placedAt=time;}
 			stats.publicationMilliseconds+=(TimeTools.nowSeconds()-publicationStart)*1000;workSerial++;
 			aliases.push(pending);bindingFamilies.set(pending.family,pending.members);stats.promoted+=pending.members.length;stats.totalPromotions+=pending.members.length;
 			pending.shaders.dispose(shaderWarmup);stats.pendingPreparationBytes-=pending.bytes;nextPreparation();return true;
@@ -852,6 +856,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				var record=members[(offset+i)%members.length];
 				var data=record.data;
 				if (!arrays || !compatible(data,group.family) || data.multiBatchPriority!=0
+					|| (group.family.isCompressedFamily() && !record.replica.matchesSource())
 					|| data.placement!=record.placement || data.arrayFamily!=record.originalFamily || data.arrayFamilyLayer!=record.originalLayer
 					|| (record.producerConsent && !data.allowFamilyPlacement)) {
 					retireAliasMember(group,record); changed=true; continue;
@@ -958,7 +963,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			for (record in peers) {
 				if (pool.length>=options.maxScanPerFrame) break;
 				if (record.queued && !record.preparing && record.group==null && record.treeGroup==null && record.aliasGroup==null && record.data.placement==null
-					&& unassigned(record.data) && time-record.lastSeen<options.idleSeconds
+					&& unassigned(record.data) && !record.data.isCompressed() && time-record.lastSeen<options.idleSeconds
 					&& record.data.multiBatchPriority==0 && record.data.premultipliedAlpha==treePma
 					&& record.data.width+2<=maxPage && record.data.height+2<=maxPage) pool.push(record);
 			}
@@ -1157,11 +1162,12 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		if(members.length==0)return null;
 		var sources=[for(member in members)member.record.data],same=true,treeAllowed=true,area=0.0;
 		for(member in members) {
-			if(member.width!=members[0].width || member.height!=members[0].height)same=false;
+			if(keyFor(member.record.data)!=keyFor(members[0].record.data) || !canPrepare(member.record.data,preparer))same=false;
+			if(member.record.data.isCompressed())treeAllowed=false;
 			// Borrow consenting producer regions, never release their original membership.
 			// Authored families without consent still cannot be packed or migrated.
 			if(member.record.data.arrayFamily!=null && member.record.group==null && !member.consent)treeAllowed=false;
-			area+=member.width*1.0*member.height*4;
+			area+=TexturePayloadSnapshot.storageBytes(member.record.data);
 		}
 		var best:ResidencyMigration=null;
 		if(arrays && preparer!=null && same && area<=options.maxResidentBytes && area<=options.maxAllocationBytes && members.length<=options.maxLayersPerFamily && members[0].width<=maxSize && members[0].height<=maxSize) {
@@ -1242,7 +1248,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			var shaderContext:Dynamic=migration.array ? cast migration.context : cast migration.textureContext;
 			if(!migration.shaders.ready(runtime,shaderContext,costModel,shaderWarmup,options,stats,time,frame,modelShaders))return false;
 			if(migration.array) {
-				var budget=stagedBudget(preparer,deadline,migration.family.width*4);
+				var budget=stagedBudget(preparer,deadline,TexturePayloadSnapshot.firstRowBytes(migration.members[0].record.data));
 				if(budget<=0)return false;
 				var uploadStart=TimeTools.nowSeconds();
 				var step=preparer.prepareTextureArray(migration.family,budget);
@@ -1302,17 +1308,22 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		value.shaders.dispose(shaderWarmup);stats.pendingMigrationBytes=0;migration=null;costModel.clear();nextMigrationTime=time+options.migrationIntervalSeconds;
 		return true;
 	}
-	private static function keyFor(data:TextureData):String return data.width + ":" + data.height + ":" + data.premultipliedAlpha;
+	private static function keyFor(data:TextureData):String return TexturePayloadSnapshot.layoutKey(data);
+	private static function canPrepare(data:TextureData,preparer:ITextureArrayPreparationContext):Bool return preparer!=null
+		&& (!data.isCompressed() || (Std.isOfType(preparer,gx.rendering.ICompressedTextureArrayPreparationContext)
+			&& (cast preparer:gx.rendering.ICompressedTextureArrayPreparationContext).supportsCompressedTextureArray(data)));
 	private static function unassigned(data:TextureData):Bool return eligible(data) && data.placement==null
 		&& (data.arrayFamily==null || data.allowFamilyPlacement) && data.multiBatchPriority==0;
 	private static function eligible(data:TextureData):Bool {
-		return data.automaticBatching && !data.disposed && !data.isRenderTarget() && !data.isCompressed()
+		return data!=null && data.automaticBatching && TexturePayloadSnapshot.canBorrow(data)
 			&& data.width > 0 && data.height > 0 && data.width <= 4096 && data.height <= 4096
-			&& data.pixels != null && data.pixels.length == data.width * data.height * 4 && !data.usesMipMapping()
 			&& (data.options == null || (!data.options.repeat && !data.options.forcePotTexture && !data.options.optimizeForRenderToTexture));
 	}
 	private static function compatible(data:TextureData, family:TextureArrayFamily):Bool {
-		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha;
+		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha
+			&& data.isCompressed()==family.isCompressedFamily() && data.usesMipMapping()==family.mipMapping
+			&& (!data.isCompressed() || (data.compressed.family==family.compressedFamily && data.compressed.internalFormat==family.compressedInternalFormat
+				&& data.compressed.levels.length==family.compressedMipLevelCount && data.compressed.totalBytes==family.compressedBytesPerLayer));
 	}
 	private function close():Void {
 		modelShaders.clear();
@@ -1408,14 +1419,16 @@ private class AdmissionSource {
 	final width:Int;final height:Int;final revision:Int;final pma:Bool;
 	final family:TextureArrayFamily;final layer:Int;final consent:Bool;final automatic:Bool;
 	final pixels:haxe.io.Bytes;
+	final payload:TexturePayloadSnapshot;
 	public function new(data:TextureData) {
 		width=data.width;height=data.height;revision=data.contentRevision;pma=data.premultipliedAlpha;
 		family=data.arrayFamily;layer=data.arrayFamilyLayer;consent=data.allowFamilyPlacement;
 		automatic=data.automaticBatching;pixels=data.pixels;
+		payload=data.isCompressed() ? new TexturePayloadSnapshot(data) : null;
 	}
 	public function matches(data:TextureData):Bool return !data.disposed && width==data.width && height==data.height
 		&& revision==data.contentRevision && pma==data.premultipliedAlpha && family==data.arrayFamily && layer==data.arrayFamilyLayer
-		&& consent==data.allowFamilyPlacement && automatic==data.automaticBatching && pixels==data.pixels;
+		&& consent==data.allowFamilyPlacement && automatic==data.automaticBatching && pixels==data.pixels && (payload==null || payload.matches());
 }
 /** Shared invalidation stamp; comparisons allocate no per-pass option keys or member lists. */
 @:access(gxe.assets._internal.ResidencyCoordinator)
@@ -1480,6 +1493,7 @@ private class ResidencyRecord {
 	public var height:Int;
 	public var revision:Int;
 	public var pixels:haxe.io.Bytes;
+	public var payload:TexturePayloadSnapshot;
 	public var queued:Bool = false;
 	public var preparing:Bool = false;
 	public var retryAfter:Float = 0;
@@ -1529,6 +1543,7 @@ private class ResidencyCohort {
 }
 private class ResidencyMigrationMember {
 	public var pixels:haxe.io.Bytes;
+	public var payload:TexturePayloadSnapshot;
 	public var record:ResidencyRecord;
 	public var family:TextureArrayFamily;
 	public var layer:Int;
@@ -1548,12 +1563,14 @@ private class ResidencyMigrationMember {
 		this.record=record;var data=record.data;family=data.arrayFamily;layer=data.arrayFamilyLayer;revision=data.contentRevision;
 		width=data.width;height=data.height;consent=data.allowFamilyPlacement;pma=data.premultipliedAlpha;oldPlacement=data.placement;
 		pixels=data.pixels;
+		payload=data.isCompressed() ? new TexturePayloadSnapshot(data) : null;
 		owner=record.group!=null ? cast record.group : record.aliasGroup!=null ? cast record.aliasGroup : cast record.treeGroup;
 	}
 	public function matches():Bool {
 		var data=record.data,current:Dynamic=record.group!=null ? cast record.group : record.aliasGroup!=null ? cast record.aliasGroup : cast record.treeGroup;
 		return !data.disposed && data.arrayFamily==family && data.arrayFamilyLayer==layer && data.contentRevision==revision
-			&& data.width==width && data.height==height && data.pixels==pixels && data.premultipliedAlpha==pma && data.allowFamilyPlacement==consent && data.placement==oldPlacement && current==owner;
+			&& data.width==width && data.height==height && data.pixels==pixels && (payload==null || payload.matches())
+			&& data.premultipliedAlpha==pma && data.allowFamilyPlacement==consent && data.placement==oldPlacement && current==owner;
 	}
 }
 private class ResidencyMigration {

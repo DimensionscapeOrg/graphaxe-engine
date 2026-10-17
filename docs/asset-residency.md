@@ -62,6 +62,44 @@ existing staged preparation/refresh adapters finish complete replacements. Raw
 external pins prevent unsafe retirement. Resource-generation changes invalidate
 unpinned managed backing and return sources through normal paced admission.
 
+## Compressed texture admission
+
+Retained CPU BC7/ASTC LDR payloads participate in the same discovery, workload evidence,
+paced preparation, publication, compaction and recovery scheduler. Compression does not
+bypass age, benefit, permission, memory or shader-readiness checks. Compatible arrays share
+native dimensions, alpha convention, compression family/internal format and complete authored
+mip layout. Linear and sRGB formats, different ASTC block sizes and different mip counts stay
+separate. Repeating sources and incompatible or unsupported formats remain original.
+
+GX's optional `ICompressedTextureArrayPreparationContext` advertises format/layout support
+for the existing array transport. The GL adapter uses immutable compressed storage and
+block-aligned subimage updates, including partial edge blocks and every authored mip.
+Allocation and transfer remain separate work units. Reservations, admission costs, minimum
+upload units, pending work and migration overlap use encoded block/mip bytes, not RGBA estimates.
+Partial authored chains retain their declared final level; no mips are generated or dropped.
+
+Replicas borrow original block buffers without decoding or making another complete CPU copy.
+Original wrappers and authored family membership remain caller-owned. Frozen payload snapshots
+check revision, level/buffer identity and compatibility before and after preparation callbacks.
+Compressed placements are identity-UV complete replacements only: no compressed atlas packing,
+rotation, pixel extrusion or automatic decompression. Changed compressed members decline stale
+placements immediately and retire through normal maintenance; new compatible cohorts can later
+be admitted. They never enter the RGBA regional-refresh adapter. In-place block edits require the
+same content-revision notification as other source edits.
+
+GPU-only streamed KTX2 backings (`uploadOnly`) are deliberately not admitted. They retain no CPU
+blocks and need an explicit compatible compressed GPU-copy/reload contract, not a fabricated
+payload or an unbudgeted readback. Formats/devices without immutable compressed array storage
+also remain original; there is no fallback through the CPU atlas lane. Existing mixed raw/array
+transition limitations still apply: no observed sampler-capacity evidence means no default
+promotion, even when the scene has many separate draws.
+
+Native desktop Lime must include the corrected `compressedTexImage3D` and
+`compressedTexSubImage3D` bindings. Older bindings incorrectly compiled those calls only for
+GLES 3, silently doing nothing on desktop GL. Rebuild/deploy Lime after that source fix; merely
+rebuilding Haxe cannot repair a stale native library. This change does not alter GXE's defaults
+or opt-outs, add a second scheduler, or enable Vulkan work.
+
 ## Diagnostics and limits
 
 `assets.stats` exposes lightweight counters. `assets.inspectMemory()` performs an
