@@ -74,6 +74,7 @@ class PublicationShaderSmoke {
 		check(gate.ready(null,context,model,queue,options,stats,0,1),"Replacement generation recovers both exact variants");
 		gate.dispose(queue);model.clear();for(f in families)f.dispose();for(t in sources)t.dispose();
 		integrationChecks();
+		costFallbackChecks();
 		migrationChecks();
 		trace('PublicationShaderSmoke: $checks checks passed');
 	}
@@ -123,6 +124,40 @@ class PublicationShaderSmoke {
 		manager.advance(.2,true,4096,context,context,context);
 		check(manager.stats.residentBytes==0 && manager.shaderWarmup.length==0,"Recovery cancels acknowledged-but-unpublished work and its shader dependency");
 		manager.close();for(t in sources)t.dispose();
+	}
+	/** Rejected partial arrays still yield to a tree, but never skip its shader gate. */
+	static function costFallbackChecks():Void {
+		var options=new AssetResidencyOptions();options.promotionMode=Immediate;
+		options.minimumAgeSeconds=0;options.minimumUsedFrames=2;options.maintenanceMilliseconds=100;options.maxLayersPerFamily=16;
+		var manager=new ResidencyCoordinator(options),context=new PublicationShaderFixture();
+		var sources=[for(i in 0...64)Texture.fromColor(8,8,i)],outsider=Texture.fromColor(8,8,0);
+		var caps=new TextureBatchCapabilities(32,32,true,"cost-fallback",true);
+		for(frame in 0...2) {
+			manager.advance(frame*.1,true,4096,context,context,context);
+			for(t in sources)manager.observeTexture(t);manager.observeTexture(outsider);
+			manager.textureCapacityReachedWithCapabilities(sources,32,1,caps);
+		}
+		// Deny the speculative lane deterministically, even on a fast host.
+		manager.shaderWarmup.record(1000);manager.advance(.2,true,4096,context,context,context);
+		check(manager.stats.costRejected>0 && manager.pendingTree!=null && manager.stats.promoted==0,
+			"Cost-rejected partial array admits an unpublished profitable tree");
+		check(manager.stats.shaderPublicationDeferrals>0 && manager.shaderWarmup.length==1 && context.compiles==0,
+			"Immediate cost fallback respects the existing shader lane");
+		check(context.uploads==0 && manager.stats.pendingTreePreparationBytes>0,"Shader wait retains reservation without uploading the tree");
+		for(t in sources)check(t.data.placement==null,"Cost fallback cannot publish partial placements");
+		check(outsider.data.placement==null && !manager.byData.get(outsider.data).queued,"Unwitnessed same-size source remains excluded");
+		manager.advance(.3,true,4096,context,context,context);
+		check(manager.stats.promoted==0 && context.compiles==0 && manager.shaderWarmup.length==1,"Another denied boundary cannot bypass or duplicate the dependency");
+		// Explicit controlled loading allowance, not a change to automatic policy.
+		manager.shaderWarmup.advance(null,.3,gx.utils.TimeTools.nowSeconds()+2,options,true);
+		manager.advance(.4,true,4096,context,context,context);
+		check(manager.stats.treePages==1 && manager.stats.families==0 && manager.stats.promoted>=33 && manager.stats.promoted<=64,
+			"Prepared shader releases the complete profitable tree without enabling the rejected array");
+		check(context.compiles==1 && context.uploads==1 && manager.stats.pendingTreePreparationBytes==0 && manager.shaderWarmup.length==0,
+			"One dependency and one page upload, with no waiting reservation after publication");
+		check(outsider.data.placement==null && outsider.data.arrayFamily==null,"Tree fallback cannot recruit an unrelated warm source");
+		for(t in sources)if(t.data.placement!=null)check(t.data.placement.valid,"Published cost-fallback placement is complete and valid");
+		manager.close();for(t in sources)t.dispose();outsider.dispose();
 	}
 	static function migrationChecks():Void {
 		for(cancel in [false,true]) {
