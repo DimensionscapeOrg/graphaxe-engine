@@ -117,6 +117,11 @@ unavailable transport retain separate draws. `modelBatchingEnabled` and
 reset and instance-only attributes disabled before returning to GX. Mesh/triangle
 counters account for all instances, not only API calls.
 
+`Basic3DRenderer.modelBatchingAvailable` reports whether the active GL context
+supports indexed instancing and the renderer's required vertex-attribute count;
+`modelBatchingCapabilityKnown` distinguishes the pre-render state. Both are separate
+from `modelBatchingEnabled`, which is only the caller's preference.
+
 The renderer optionally reports bounded ordered runs through
 `IModelTextureUsageObserver`. Model evidence uses one backing per instance run,
 not the 2D sampler-slot model; array layers do not consume separate draws. The

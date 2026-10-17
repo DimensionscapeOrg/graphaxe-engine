@@ -61,6 +61,10 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	public var textureArraysEnabled:Bool=true;
 	/** Batch only adjacent compatible opaque meshes sharing the same geometry buffers. */
 	public var modelBatchingEnabled:Bool=true;
+	/** Whether the active GL context supports the renderer's indexed instancing path. */
+	public var modelBatchingAvailable(default,null):Bool=false;
+	/** Whether `modelBatchingAvailable` has been evaluated for an active GL context. */
+	public var modelBatchingCapabilityKnown(default,null):Bool=false;
 	/** Opt out of engine-scheduled warmup without disabling explicit loading-screen warmup. */
 	public var automaticShaderWarmup:Bool=true;
 	private static inline var INSTANCE_FLOATS:Int=36;
@@ -245,7 +249,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if(disposed)return;
 		if(resourceRuntime!=null && resourceRuntime.isRenderScopeActive())
 			throw new gx.errors.StateError("Dispose 3D resources outside active rendering.");
-		releaseResources();disposed=true;
+		releaseResources();disposed=true;modelBatchingAvailable=false;modelBatchingCapabilityKnown=false;
 		uploadVertices=new Float32Array(0);uploadIndices=new UInt16Array(0);instanceData=new Float32Array(0);
 		opaqueItems.resize(0);transparentItems.resize(0);evidenceTextures.resize(0);
 		directionalLights.resize(0);pointLights.resize(0);spotLights.resize(0);activeStats=null;
@@ -260,6 +264,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			arrayShadersAvailable=runtime.supportsTextureArrays();
 			instancing=runtime.getGLInstancingContext();
 			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
+			modelBatchingAvailable=canInstance;
+			modelBatchingCapabilityKnown=true;
 		}
 		gxe.assets._internal.ResidencyCoordinator.observeMemory(runtime,this);
 		geometryResidency.setBudget(gxe.assets._internal.ResidencyCoordinator.budgetGeometry(runtime));
@@ -468,6 +474,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if(instancing!=nextInstancing) {
 			instancing=nextInstancing;
 			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
+			modelBatchingAvailable=canInstance;
+			modelBatchingCapabilityKnown=true;
 		}
 		var usage=context.runtime!=null ? context.runtime.painter.textureUsageObserver : null;
 		var observer:IModelTextureUsageObserver=Std.isOfType(usage,IModelTextureUsageObserver) ? cast usage : null;

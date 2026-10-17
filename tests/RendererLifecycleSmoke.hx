@@ -26,7 +26,11 @@ class RendererLifecycleSmoke {
 		check(rejected,"Stateless renderers cannot receive unsupported lifecycle ownership");
 		view.dispose();rejected=false;try view.renderer=shared catch(_:gx.errors.StateError)rejected=true;
 		check(rejected,"Disposed views cannot retain newly assigned renderers");
-		first=new Basic3DRenderer();first.dispose();rejected=false;
+		first=new Basic3DRenderer();
+		check(!first.modelBatchingCapabilityKnown && !first.modelBatchingAvailable,"Instancing capability remains unknown until a GL context is inspected");
+		first.dispose();
+		check(!first.modelBatchingCapabilityKnown && !first.modelBatchingAvailable,"Disposal clears the cached instancing capability");
+		rejected=false;
 		try first.warmup(null)catch(_:gx.errors.StateError)rejected=true;
 		check(rejected && first.shaderCompilationCount==0,"Disposed renderers cannot warm up or resurrect resources");
 		trace('RendererLifecycleSmoke: $checks checks passed');
