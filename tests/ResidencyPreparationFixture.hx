@@ -14,6 +14,7 @@ class ResidencyPreparationFixture implements gx.rendering.ICompressedTextureArra
 	var generation=0;
 	public function getTextureGeneration():Int return generation;
 	public function invalidate():Void {
+		for(plan in arrays)plan.dispose();
 		generation++;arrays=new haxe.ds.ObjectMap();pages=new haxe.ds.ObjectMap();
 		layers=new haxe.ds.ObjectMap();acknowledged=new haxe.ds.ObjectMap();
 	}
@@ -26,6 +27,7 @@ class ResidencyPreparationFixture implements gx.rendering.ICompressedTextureArra
 	var pages=new haxe.ds.ObjectMap<TextureData,TexturePixelPreparation>();
 	var layers=new haxe.ds.ObjectMap<TextureData,TextureLayerPreparation>();
 	var acknowledged=new haxe.ds.ObjectMap<TextureData,Int>();
+	var reloadBuffer=haxe.io.Bytes.alloc(TextureArrayPreparation.RELOAD_STAGING_BYTES);
 	public function new(){}
 	function ready():Void {if(onReady!=null){var callback=onReady;onReady=null;callback();}}
 	public function prepareTextureArray(family:TextureArrayFamily,budget:Int):TextureArrayPreparationStep {
@@ -33,11 +35,11 @@ class ResidencyPreparationFixture implements gx.rendering.ICompressedTextureArra
 		var plan=arrays.get(family);
 		if(plan==null){plan=new TextureArrayPreparation(family);arrays.set(family,plan);allocations++;return new TextureArrayPreparationStep(false,0,plan.byteLength);}
 		if(!plan.matches())throw "Fixture array changed";
-		var bytes=0,part=plan.next(budget);
-		while(part!=null){bytes+=part.byteLength;plan.acknowledge(part);part=plan.next(budget-bytes);}
+		var bytes=0,part=plan.next(budget,reloadBuffer);
+		while(part!=null){bytes+=part.byteLength;plan.acknowledge(part);part=plan.next(budget-bytes,reloadBuffer);}
 		if(bytes>0)uploads++;if(plan.complete){for(i in 0...plan.sources.length)if(plan.sources[i]!=null)acknowledged.set(plan.sources[i],plan.revisions[i]);ready();}return new TextureArrayPreparationStep(plan.complete,bytes);
 	}
-	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {arrays.remove(family);}
+	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {var plan=arrays.get(family);if(plan!=null)plan.dispose();arrays.remove(family);}
 	public function prepareTextureData(data:TextureData,budget:Int):TextureArrayPreparationStep {
 		calls++;if(stalled)return new TextureArrayPreparationStep(false);
 		var plan=pages.get(data);

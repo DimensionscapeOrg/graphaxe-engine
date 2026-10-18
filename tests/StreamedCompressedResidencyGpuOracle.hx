@@ -1,0 +1,105 @@
+package;
+
+import gx.display.Image;
+import gx.display.Sprite;
+import gx.math.Matrix;
+import gx.rendering.Painter;
+import gx.runtime.GraphaxeRuntime;
+import gx.textures.Texture;
+import gx.textures.TextureStream;
+import gx.textures.TextureStreamOptions;
+import gx.textures.TextureUploadQueue;
+import gxe.assets.AssetResidencyOptions;
+import gxe.assets._internal.ResidencyCoordinator;
+import support.Ktx2Fixture;
+
+/** Native file -> bounded GPU-only stream -> bounded compressed array. No GPU-copy dependency. */
+@:access(gx.runtime.GraphaxeRuntime)
+@:access(gx._internal.lime.rendering.GLRenderContext)
+@:access(gxe.assets._internal.ResidencyCoordinator)
+class StreamedCompressedResidencyGpuOracle {
+	public static function run(runtime:GraphaxeRuntime):Dynamic {
+		var cases:Array<Dynamic>=[],errors:Array<String>=[],checks=0;
+		for(srgb in [false,true]) {
+			var result=runCase(runtime,srgb);cases.push(result);checks+=result.assertions;
+			for(error in (cast result.errors:Array<String>))errors.push(error);
+		}
+		return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
+	}
+	static function runCase(runtime:GraphaxeRuntime,srgb:Bool):Dynamic {
+		var gl:gx._internal.lime.rendering.GLRenderContext=cast runtime.context;
+		gl.getMaxBatchTextureSlots();var count=gl.getMaxBatchTextureSlots()+4,height=Std.int(Math.ceil(count/8))*16;
+		var checks=0,errors:Array<String>=[],before=0,after=0,largestStep=0,now=0.0;
+		function check(value:Bool,label:String):Void {checks++;if(!value)throw label;}
+		var options=new AssetResidencyOptions();options.minimumAgeSeconds=0;options.minimumUsedFrames=2;options.maintenanceMilliseconds=100;
+		options.maxPromotionBytesPerFrame=512;options.adaptiveUploadBudget=false;options.migrationEnabled=false;
+		var manager=new ResidencyCoordinator(options),painter=new Painter(),root=new Sprite();painter.textureUsageObserver=manager;
+		var queue=new TextureUploadQueue(function()return gl,gl.isFrameActive,null,256,512,1048576);
+		var streamOptions=new TextureStreamOptions(0,0,MANUAL,false);streamOptions.uploadQueue=queue;
+		var stream=new TextureStream(runtime.assets,streamOptions,runtime),sources:Array<Texture>=[],paths:Array<String>=[];
+		var target=runtime.createRenderTexture(128,height,true,false,1),reference:gx.display.BitmapData=null;
+		function draw():Int return painter.renderToTarget(root,gl,target.renderTarget,128,height,new Matrix(),1,0x193547,1,true).drawCalls;
+		function compare():Void {
+			var actual=gl.captureRenderTarget(target.renderTarget);
+			for(y in 0...height)for(x in 0...128)check(actual.getPixel32(x,y)==reference.getPixel32(x,y),"streamed/reloaded compressed pixel parity");
+			actual.dispose();
+		}
+		function step():Void {
+			now+=.02;manager.advance(now,gl.supportsTextureArrays(),gl.getMaxTextureSize(),gl,gl,gl);
+			largestStep=Std.int(Math.max(largestStep,manager.stats.lastPreparedUploadBytes));
+			check(manager.stats.lastPreparedUploadBytes<=512 && manager.stats.lastCpuCopyBytes==0,"reload shares existing transfer quota without CPU atlas copies");
+		}
+		function load():Void {for(i in 0...400){check(queue.advance()<=512,"original stream quota");if(stream.residentCount==count)break;}check(stream.residentCount==count,"all original streams complete");}
+		try {
+			#if sys
+			for(phase in 0...3) {
+				var path=haxe.io.Path.join([Sys.getCwd(),".tmp-residency-"+srgb+"-"+phase+"-"+Date.now().getTime()+".ktx2"]);
+				paths.push(path);sys.io.File.saveBytes(path,Ktx2Fixture.bc7Colors(64,64,1,srgb,phase));
+			}
+			for(i in 0...count) {sources.push(stream.addKtx2Level("item"+i,paths[i%3],0));stream.request("item"+i);}
+			load();
+			for(i in 0...count) {
+				var source=sources[i];check(source.data.uploadOnly && source.data.compressed==null && source.data.pixels==null,"original has no CPU block payload");
+				check(gl.supportsCompressedTextureArray(source.data) && source.data.rowSource.valid,"actual stream exposes compatible reload recipe");
+				var image=new Image(source);image.width=image.height=16;image.x=(i%8)*16;image.y=Std.int(i/8)*16;root.addChild(image);
+			}
+			step();before=draw();reference=gl.captureRenderTarget(target.renderTarget);
+			for(i in 0...700){step();after=draw();compare();if(manager.stats.promoted==count)break;}
+			check(before==2 && after==1 && manager.stats.promoted==count,"GPU-only streams batch from two submissions to one");
+			check(manager.stats.residentBytes==count*4096 && queue.residentBytes==count*4096,"original and managed GPU allocations remain separately accounted");
+			check(gl.getTextureMemoryStats().stagingCpuBytes==65536,"one renderer-owned bounded reload strip");
+			var memory=manager.inspectMemory(gl);check(memory.sourceCpuBytes==0 && memory.managedCpuBytes==0,"no hidden complete source or replica block buffers");
+			var oldData=sources[0].data,oldRecipe=oldData.rowSource;
+			gl.invalidate();queue.advance();check(!oldRecipe.valid,"context recovery revokes the old producer lease");step();
+			check(manager.stats.promoted==0,"lost arrays retire before replacement source sampling");load();
+			check(sources[0].data!=oldData && sources[0].data.rowSource.valid,"stable stream handle receives a new recoverable source generation");
+			for(i in 0...700){step();draw();compare();if(manager.stats.promoted==count)break;}
+			check(manager.stats.promoted==count && manager.stats.contextResets==1,"normal discovery republishes recovered GPU-only sources");
+			for(i in 2...count)sources[i].data.automaticBatching=false;step();
+			options.migrationEnabled=true;options.minimumCompactionBytes=1;options.minimumMigrationAgeSeconds=0;options.migrationIntervalSeconds=.01;
+			for(i in 0...80){step();draw();compare();if(manager.stats.migrations>0)break;}
+			check(manager.stats.migrations>0 && manager.stats.residentBytes==8192,"GPU-only sparse array compacts through the same bounded reload path");
+			check(manager.stats.peakReservedBytes>=count*4096+8192,"old/new compressed generation overlap is reserved");
+			manager.close();draw();compare();
+			options.migrationEnabled=false;options.requireBatchBenefitEvidence=false;options.minimumUsedFrames=1;
+			manager=new ResidencyCoordinator(options);painter.textureUsageObserver=manager;
+			for(source in sources)source.data.automaticBatching=true;
+			for(i in 0...5){step();draw();}
+			check(manager.stats.promoted==0 && manager.stats.pendingPreparationBytes>0,"cancellation fixture has an incomplete array");
+			var cancelled=sources[0].data;stream.remove("item0");options.maxResidentBytes=1;step();
+			check(!cancelled.rowSource.valid && manager.stats.pendingPreparationBytes==0,"producer release cancels the unpublished generation");
+			manager.close();queue.advance();check(cancelled.disposed,"only the original stream owner retires released storage");
+			check(lime.graphics.opengl.GL.getError()==lime.graphics.opengl.GL.NO_ERROR,"no GL errors through reload lifecycle");
+			#else
+			throw "Native streaming file oracle requires sys.";
+			#end
+		} catch(error:Dynamic)errors.push("srgb="+srgb+": "+Std.string(error));
+		manager.close();root.dispose();stream.dispose();queue.advance();queue.dispose();
+		if(reference!=null)reference.dispose();target.dispose();
+		#if sys
+		for(path in paths)if(sys.FileSystem.exists(path))sys.FileSystem.deleteFile(path);
+		#end
+		runtime.invalidateRenderStateCache();
+		return {success:errors.length==0,assertions:checks,errors:errors,srgb:srgb,beforeDraws:before,afterDraws:after,largestUploadStep:largestStep};
+	}
+}

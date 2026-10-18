@@ -64,7 +64,7 @@ unpinned managed backing and return sources through normal paced admission.
 
 ## Compressed texture admission
 
-Retained CPU BC7/ASTC LDR payloads participate in the same discovery, workload evidence,
+Retained CPU and bounded-reloadable GPU-only BC7/ASTC LDR payloads participate in the same discovery, workload evidence,
 paced preparation, publication, compaction and recovery scheduler. Compression does not
 bypass age, benefit, permission, memory or shader-readiness checks. Compatible arrays share
 native dimensions, alpha convention, compression family/internal format and complete authored
@@ -87,10 +87,22 @@ placements immediately and retire through normal maintenance; new compatible coh
 be admitted. They never enter the RGBA regional-refresh adapter. In-place block edits require the
 same content-revision notification as other source edits.
 
-GPU-only streamed KTX2 backings (`uploadOnly`) are deliberately not admitted. They retain no CPU
-blocks and need an explicit compatible compressed GPU-copy/reload contract, not a fabricated
-payload or an unbudgeted readback. Formats/devices without immutable compressed array storage
-also remain original; there is no fallback through the CPU atlas lane. Existing mixed raw/array
+GPU-only streamed KTX2 backings (`uploadOnly`) use their producer's optional `ITextureRowSource`
+recipe. `TextureStream` provides it automatically; direct upload-queue clients can supply an
+independent streaming `reopen` callback. Compatible retained and streamed single-level sources
+can share an array. The same queue, admission costs and transfer allowance apply: there is no
+second scheduler or decoded staging image. The GL adapter shares one lazy 64 KiB reload strip
+across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
+count as a retained managed/source payload. Metadata/provider overhead and the original stream's
+own staging are separate. Source rows exceeding that strip remain ineligible; recipes returning
+non-streaming inputs fail preparation explicitly. Cancellation closes independent readers, including late async delivery.
+
+The producer revokes the recipe on release or generation loss; placements decline immediately
+and retained scene commands are invalidated. Only the original stream/queue owns its source
+texture and context recovery. Reload inputs must remain immutable during the recipe's lifetime;
+same-layout on-disk replacement is not an asset reload protocol. No compressed GPU copy, readback
+or decompression is used. GPU-only sources without a valid recipe and formats/devices without
+immutable compressed array storage remain original; there is no CPU-atlas fallback. Existing mixed raw/array
 transition limitations still apply: no observed sampler-capacity evidence means no default
 promotion, even when the scene has many separate draws.
 

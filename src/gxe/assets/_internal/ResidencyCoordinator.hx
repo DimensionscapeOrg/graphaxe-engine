@@ -1322,7 +1322,9 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private static function compatible(data:TextureData, family:TextureArrayFamily):Bool {
 		return eligible(data) && data.width == family.width && data.height == family.height && data.premultipliedAlpha == family.premultipliedAlpha
 			&& data.isCompressed()==family.isCompressedFamily() && data.usesMipMapping()==family.mipMapping
-			&& (!data.isCompressed() || (data.compressed.family==family.compressedFamily && data.compressed.internalFormat==family.compressedInternalFormat
+			&& (!data.isCompressed() || (data.uploadOnly ? data.uploadSpec.family==family.compressedFamily && data.uploadSpec.internalFormat==family.compressedInternalFormat
+				&& family.compressedMipLevelCount==1 && data.uploadSpec.byteLength==family.compressedBytesPerLayer
+				: data.compressed.family==family.compressedFamily && data.compressed.internalFormat==family.compressedInternalFormat
 				&& data.compressed.levels.length==family.compressedMipLevelCount && data.compressed.totalBytes==family.compressedBytesPerLayer));
 	}
 	private function close():Void {
