@@ -29,6 +29,7 @@ import haxe.io.Bytes;
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx._internal.lime.rendering.GLRenderContext)
 @:access(gxe.assets._internal.ResidencyCoordinator)
+@:access(gx.textures.TextureData)
 class TextureWorkloadProfile {
 	static final modes=["png","rgba_eager","rgba_stream","bc7_eager","bc7_stream"];
 	public static function run(runtime:GraphaxeRuntime,index:Int,samples:Int=7):Dynamic {
@@ -55,6 +56,7 @@ class TextureWorkloadProfile {
 			renderer:gl.contextRendererSummary,version:gl.contextVersionSummary,profile:gl.getGraphicsProfileSummary(),
 			cache:"Warm OS/process; one correctness pass and one unmeasured warm-up before "+samples+" samples; no cache flush or GPU finish",
 			clock:"360 synthetic 60 Hz maintenance boundaries; native CPU wall submission times",gpuTiming:false,
+			sourcePhaseTracing:Sys.getEnv("GX_TEXTURE_BENCHMARK_TRACE")=="1",
 			budgets:new AssetResidencyOptions(),heapMeasurement:"Sampled hxcpp CURRENT after loading and every 16 maintenance boundaries; includes garbage, excludes native decoder/driver memory; not a peak-RAM claim",
 			readbacksInMeasuredTrials:false,validation:validation,trials:trials,summary:summarize(trials)};
 		#else
@@ -83,6 +85,8 @@ class TextureWorkloadProfile {
 		var options=new AssetResidencyOptions();options.profileTimings=true;
 		var manager=new ResidencyCoordinator(options);painter.textureUsageObserver=manager;
 		var provider=new ProfileFileBackend(),assets=new AssetManager(provider);
+		var trace=Sys.getEnv("GX_TEXTURE_BENCHMARK_TRACE")=="1",rowTrace=trace ? new ProfileRowTimings() : null;
+		var boundaries:Array<Dynamic>=[];
 		var queue=new TextureUploadQueue(function()return gl,gl.isFrameActive),streamOptions=new TextureStreamOptions(0,0,MANUAL,false);
 		streamOptions.uploadQueue=queue;streamOptions.defaultTextureOptions=sourceOptions();
 		var stream=new TextureStream(assets,streamOptions,runtime),textures:Array<Texture>=[];
@@ -106,6 +110,8 @@ class TextureWorkloadProfile {
 			if(stream.loadingCount>0)throw "Profile load did not complete.";
 			for(i in 0...textures.length)if(StringTools.endsWith(mode,"stream") && !stream.getEntry("asset"+i).resident)throw "Profile source failed to load.";
 			setupCPU=(TimeTools.nowSeconds()-start)*1000;
+			if(trace)for(texture in textures)if(texture.data.rowSource!=null)
+				texture.data.rowSource=new ProfileRowSource(texture.data.rowSource,rowTrace);
 			heapMax=Math.max(heapMax,heap());start=TimeTools.nowSeconds();
 			if(!StringTools.endsWith(mode,"stream"))for(texture in textures)gl.prepareTexture(texture);
 			prepareCPU=(TimeTools.nowSeconds()-start)*1000;originalUploadCalls=gl.getTextureUploadCount()-uploadCalls;
@@ -117,8 +123,17 @@ class TextureWorkloadProfile {
 			drawShaderCompiles+=gl.shaderProgramCompilations-programs;readyCPU=setupCPU+prepareCPU+firstDrawCPU;
 			if(reference!=null)baseline=gl.captureRenderTarget(target.renderTarget);
 			for(frame in 1...361) {
+				if(trace)rowTrace.reset();
+				var opensBefore=provider.opens,readsBefore=provider.readCalls,bytesBefore=provider.readBytes;
 				manager.advance(frame/60,gl.supportsTextureArrays(),gl.getMaxTextureSize(),gl,gl,gl);
 				var stats=manager.stats;maintenance.push(stats.maintenanceMilliseconds);
+				if(trace)boundaries.push({frame:frame,total:stats.maintenanceMilliseconds,allocation:stats.lastAllocationMilliseconds,
+					adapter:stats.lastUploadMilliseconds,packing:stats.packingMilliseconds,publication:stats.publicationMilliseconds,
+					history:stats.historyMilliseconds,cleanup:stats.cleanupMilliseconds,discovery:stats.discoveryMilliseconds,
+					admission:stats.admissionMilliseconds,preparation:stats.preparationMilliseconds,migration:stats.migrationMilliseconds,
+					open:rowTrace.open,ready:rowTrace.ready,read:rowTrace.read,close:rowTrace.close,
+					opens:provider.opens-opensBefore,reads:provider.readCalls-readsBefore,bytes:provider.readBytes-bytesBefore,
+					uploaded:stats.lastPreparedUploadBytes});
 				if(stats.queuedCandidates>0 || stats.pendingPreparationBytes>0 || stats.lastPromotionBytes>0)activeMaintenance.push(stats.maintenanceMilliseconds);
 				maxUpload=Std.int(Math.max(maxUpload,stats.lastPromotionBytes));totalPromotion+=stats.lastPreparedUploadBytes;
 				peakManaged=Std.int(Math.max(peakManaged,stats.residentBytes));peakGpu=Math.max(peakGpu,gl.getVideoMemoryBytes()-baselineGpu);
@@ -141,6 +156,7 @@ class TextureWorkloadProfile {
 				boundedReadBytes:provider.readBytes,boundedReadCalls:provider.readCalls,largestReadBytes:provider.largestReadBytes,
 				drawShaderCompiles:drawShaderCompiles,deadlineExceededPasses:stats.deadlineExceededPasses,maxAllocationCPU:stats.maxAllocationMilliseconds,
 				correctness:correctness};
+			if(trace)Reflect.setField(last,"boundaries",boundaries);
 		} catch(error:Dynamic) {
 			manager.close();root.dispose();stream.dispose();queue.dispose();assets.dispose();for(texture in textures)if(!texture.data.disposed && !StringTools.endsWith(mode,"stream"))texture.dispose();target.dispose();
 			if(baseline!=null)baseline.dispose();throw error;
@@ -175,6 +191,41 @@ class TextureWorkloadProfile {
 		for(trial in trials){ready.push(trial.readySubmitCPU);maintenance.push(trial.maintenance.total);tail.push(trial.tailDrawCPU.p50);peaks.push(trial.maintenance.max);}
 		return {readySubmitCPU:samples(ready),maintenanceTotalCPU:samples(maintenance),tailDrawMedianCPU:samples(tail),maintenanceMaxCPU:samples(peaks)};
 	}
+}
+
+/** Opt-in attribution only. Disabled during ordinary benchmark measurements. */
+private class ProfileRowTimings {
+	public var open=0.0;
+	public var ready=0.0;
+	public var read=0.0;
+	public var close=0.0;
+	public function new(){}
+	public function reset():Void {open=ready=read=close=0;}
+}
+private class ProfileRowSource implements gx.textures.ITextureRowSource {
+	var source:gx.textures.ITextureRowSource;
+	var timings:ProfileRowTimings;
+	public var spec(get,never):gx.rendering.TextureUploadSpec;
+	function get_spec():gx.rendering.TextureUploadSpec return source.spec;
+	public var valid(get,never):Bool;
+	function get_valid():Bool return source.valid;
+	public function new(source:gx.textures.ITextureRowSource,timings:ProfileRowTimings){this.source=source;this.timings=timings;}
+	public function open():gx.textures.ITextureRowReader {
+		var start=TimeTools.nowSeconds();
+		var reader=source.open();timings.open+=(TimeTools.nowSeconds()-start)*1000;
+		return new ProfileRowReader(reader,timings);
+	}
+}
+private class ProfileRowReader implements gx.textures.ITextureRowReader {
+	var reader:gx.textures.ITextureRowReader;
+	var timings:ProfileRowTimings;
+	public var ready(get,never):Bool;
+	function get_ready():Bool {var start=TimeTools.nowSeconds(),value=reader.ready;timings.ready+=(TimeTools.nowSeconds()-start)*1000;return value;}
+	public var error(get,never):Dynamic;
+	function get_error():Dynamic return reader.error;
+	public function new(reader:gx.textures.ITextureRowReader,timings:ProfileRowTimings){this.reader=reader;this.timings=timings;}
+	public function readRows(row:Int,count:Int,destination:Bytes):Void {var start=TimeTools.nowSeconds();reader.readRows(row,count,destination);timings.read+=(TimeTools.nowSeconds()-start)*1000;}
+	public function close():Void {var start=TimeTools.nowSeconds();reader.close();timings.close+=(TimeTools.nowSeconds()-start)*1000;}
 }
 
 /** Instrumented native source provider; never loads a full file to service a row read. */

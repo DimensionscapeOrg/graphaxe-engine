@@ -49,6 +49,7 @@ class AssetMigrationSmoke {
 		sources=[for(i in 0...8)Texture.fromColor(32,32,i)];manager.advance(0,true,4096,context);for(source in sources)manager.observeTexture(source);
 		manager.advance(.1,true,4096,context);var oldPlacement=sources[0].data.placement;family=oldPlacement.backing.data.arrayFamily;
 		check(manager.stats.promoted==8 && manager.stats.residentBytes==32768,"Owned baseline cohort");
+		check(context.lastDeadline==null,"Immediate array work omits the cooperative deadline");
 		for(i in 2...8)sources[i].data.automaticBatching=false;manager.advance(.2,true,4096,context);
 		var processor=new gx.rendering.BatchProcessor();processor.textureUsageObserver=manager;
 		var image=new gx.display.Image(sources[0]);
@@ -69,6 +70,7 @@ class AssetMigrationSmoke {
 		manager.advance(15.7,true,4096,context);
 		manager.advance(15.71,true,4096,context);manager.advance(15.72,true,4096,context);
 		check(manager.stats.migrations==1 && manager.stats.pendingMigrationBytes==0 && manager.stats.residentBytes==8192,"Dense generation retires old raw allocation");
+		check(context.lastDeadline!=null && Math.isFinite(context.lastDeadline),"Paced migration forwards the same finite pass deadline as initial promotion");
 		check(manager.stats.peakReservedBytes==40960,"Successful compaction does not erase temporary peak");
 		check(manager.stats.promoted==2 && manager.stats.lastMigrationReclaimedBytes==24576,"Migration does not double-count promoted resources");
 		check(sources[0].data.placement.valid && sources[1].data.placement.valid && sources[0].data.arrayFamily==null,"Owned sources retain identity through borrowed replacement");
@@ -140,11 +142,13 @@ private class BindingContext extends gx._internal.lime.rendering.GLRenderContext
 }
 private class MigrationPreparation implements ITextureArrayPreparationContext {
 	public var fail=false;
+	public var lastDeadline:Null<Float>;
 	public var onComplete:Void->Void;
 	var plans:haxe.ds.ObjectMap<TextureArrayFamily,TextureArrayPreparation>=new haxe.ds.ObjectMap();
 	public function new(){}
 	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {plans.remove(family);}
-	public function prepareTextureArray(family:TextureArrayFamily,budget:Int):TextureArrayPreparationStep {
+	public function prepareTextureArray(family:TextureArrayFamily,budget:Int,?deadline:Float):TextureArrayPreparationStep {
+		lastDeadline=deadline;
 		if(fail)throw "Synthetic migration failure";
 		var plan=plans.get(family),allocated:Float=0;
 		if(plan==null){plan=new TextureArrayPreparation(family);plans.set(family,plan);return new TextureArrayPreparationStep(false,0,family.width*1.0*family.height*family.layerCount*4);}

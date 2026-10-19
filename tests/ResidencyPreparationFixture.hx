@@ -30,13 +30,13 @@ class ResidencyPreparationFixture implements gx.rendering.ICompressedTextureArra
 	var reloadBuffer=haxe.io.Bytes.alloc(TextureArrayPreparation.RELOAD_STAGING_BYTES);
 	public function new(){}
 	function ready():Void {if(onReady!=null){var callback=onReady;onReady=null;callback();}}
-	public function prepareTextureArray(family:TextureArrayFamily,budget:Int):TextureArrayPreparationStep {
+	public function prepareTextureArray(family:TextureArrayFamily,budget:Int,?deadline:Float):TextureArrayPreparationStep {
 		calls++;if(stalled)return new TextureArrayPreparationStep(false);
 		var plan=arrays.get(family);
 		if(plan==null){plan=new TextureArrayPreparation(family);arrays.set(family,plan);allocations++;return new TextureArrayPreparationStep(false,0,plan.byteLength);}
 		if(!plan.matches())throw "Fixture array changed";
-		var bytes=0,part=plan.next(budget,reloadBuffer);
-		while(part!=null){bytes+=part.byteLength;plan.acknowledge(part);part=plan.next(budget-bytes,reloadBuffer);}
+		var bytes=0,part=plan.next(budget,reloadBuffer,deadline);
+		while(part!=null){bytes+=part.byteLength;plan.acknowledge(part);part=plan.next(budget-bytes,reloadBuffer,deadline);}
 		if(bytes>0)uploads++;if(plan.complete){for(i in 0...plan.sources.length)if(plan.sources[i]!=null)acknowledged.set(plan.sources[i],plan.revisions[i]);ready();}return new TextureArrayPreparationStep(plan.complete,bytes);
 	}
 	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {var plan=arrays.get(family);if(plan!=null)plan.dispose();arrays.remove(family);}

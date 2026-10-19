@@ -44,6 +44,7 @@ class AssetPreparationSmoke {
 		}
 		check(manager.stats.promoted==2 && manager.stats.pendingPreparationBytes==0 && context.bytes==524288,"Publish all aliases once the complete family is prepared");
 		check(textures[0].data.placement.valid && textures[1].data.placement.valid,"Prepared aliases valid atomically");
+		check(context.lastDeadline!=null && Math.isFinite(context.lastDeadline),"Paced work forwards a finite caller-owned deadline");
 		manager.close();check(manager.stats.residentBytes==0 && !textures[0].data.disposed,"Closing releases only managed resources");dispose(textures);
 		// Dirty source, opt-out, capability/context loss, and failures cancel unpublished work.
 		for(kind in 0...5) {
@@ -68,6 +69,11 @@ class AssetPreparationSmoke {
 		var retained=new ResidencyCoordinator(options()),retainedSources=sources();retained.advance(0,true,4096,context);
 		observe(retained,retainedSources,true);retained.advance(.1,true,4096,context);retained.replayRetainedFrame();retained.advance(.2,true,4096,context);
 		check(retained.pending!=null,"Exact retained frame replay preserves capacity-pressure evidence");retained.close();dispose(retainedSources);
+		var instantOptions=options();instantOptions.promotionMode=Immediate;instantOptions.requireBatchBenefitEvidence=false;
+		var instant=new ResidencyCoordinator(instantOptions),instantSources=sources();context=new MockPreparation();
+		for(frame in 0...5){observe(instant,instantSources,false);instant.advance(frame*.1,true,4096,context);}
+		check(instant.stats.promoted==2 && context.bytes>0 && context.lastDeadline==null,"Explicit immediate mode omits the time deadline while preparing complete backing");
+		instant.close();dispose(instantSources);
 		trace('AssetPreparationSmoke: $checks checks passed');
 	}
 }
@@ -75,10 +81,12 @@ private class MockPreparation implements ITextureArrayPreparationContext {
 	public var bytes=0;
 	public var lastBytes=0;
 	public var fail=false;
+	public var lastDeadline:Null<Float>;
 	var plans:haxe.ds.ObjectMap<TextureArrayFamily,TextureArrayPreparation>=new haxe.ds.ObjectMap();
 	public function new(){}
 	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {plans.remove(family);}
-	public function prepareTextureArray(family:TextureArrayFamily,maxBytes:Int):TextureArrayPreparationStep {
+	public function prepareTextureArray(family:TextureArrayFamily,maxBytes:Int,?deadline:Float):TextureArrayPreparationStep {
+		lastDeadline=deadline;
 		if(fail)throw "Synthetic preparation failure";
 		var plan=plans.get(family),allocated:Float=0;
 		if(plan==null){plan=new TextureArrayPreparation(family);plans.set(family,plan);lastBytes=0;return new TextureArrayPreparationStep(false,0,family.width*1.0*family.height*family.layerCount*4);}

@@ -791,7 +791,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			var budget=stagedBudget(preparer,deadline,TexturePayloadSnapshot.firstRowBytes(pending.members[0].data));
 			if(budget<=0)return false;
 			var uploadStart=TimeTools.nowSeconds();
-			var step=preparer.prepareTextureArray(pending.family,budget);
+			var step=preparer.prepareTextureArray(pending.family,budget,immediate ? null : passDeadline);
 			var uploadMilliseconds=(TimeTools.nowSeconds()-uploadStart)*1000;
 			if(step.uploadedBytes<0 || step.uploadedBytes>budget || !Math.isFinite(step.allocatedBytes) || step.allocatedBytes<0 || step.allocatedBytes>pending.bytes)
 				throw new gx.errors.StateError("Array preparation violated its raw-byte contract.");
@@ -1251,7 +1251,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				var budget=stagedBudget(preparer,deadline,TexturePayloadSnapshot.firstRowBytes(migration.members[0].record.data));
 				if(budget<=0)return false;
 				var uploadStart=TimeTools.nowSeconds();
-				var step=preparer.prepareTextureArray(migration.family,budget);
+				var step=preparer.prepareTextureArray(migration.family,budget,immediate ? null : passDeadline);
 				var uploadMilliseconds=(TimeTools.nowSeconds()-uploadStart)*1000;
 				if(step.uploadedBytes<0 || step.uploadedBytes>budget || !Math.isFinite(step.allocatedBytes) || step.allocatedBytes<0 || step.allocatedBytes>migration.bytes)throw "Migration preparation violated raw-byte budget";
 				recordUpload(step,uploadMilliseconds,budget);

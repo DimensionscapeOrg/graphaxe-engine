@@ -103,7 +103,7 @@ private class RefreshContext implements ITextureArrayPreparationContext implemen
 	public var fail = false;
 	var plans:haxe.ds.ObjectMap<TextureData,TextureLayerPreparation> = new haxe.ds.ObjectMap();
 	public function new() {}
-	public function prepareTextureArray(family:TextureArrayFamily, maxUploadBytes:Int):TextureArrayPreparationStep {
+	public function prepareTextureArray(family:TextureArrayFamily, maxUploadBytes:Int, ?deadline:Float):TextureArrayPreparationStep {
 		// CPU fixture bypasses initial uploads; the separate preparation suite covers them.
 		var bytes = family.width*1.0*family.height*family.layerCount*4; allocated += bytes;
 		return new TextureArrayPreparationStep(true,0,bytes);

@@ -88,6 +88,6 @@ class AssetHeadroomSmoke {
 private class HeadroomPreparation implements gx.rendering.ITextureArrayPreparationContext {
 	public var cancels=0;
 	public function new() {}
-	public function prepareTextureArray(family:TextureArrayFamily,maxBytes:Int):TextureArrayPreparationStep return new TextureArrayPreparationStep(false,0,0);
+	public function prepareTextureArray(family:TextureArrayFamily,maxBytes:Int,?deadline:Float):TextureArrayPreparationStep return new TextureArrayPreparationStep(false,0,0);
 	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {cancels++;}
 }

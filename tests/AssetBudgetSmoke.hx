@@ -133,7 +133,7 @@ private class BudgetContext implements ITextureArrayPreparationContext implement
 	public function new() {}
 	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {plans.remove(family);}
 	public function cancelTextureArrayLayerRefresh(data:TextureData):Void {refreshes.remove(data);}
-	public function prepareTextureArray(family:TextureArrayFamily,maxBytes:Int):TextureArrayPreparationStep {
+	public function prepareTextureArray(family:TextureArrayFamily,maxBytes:Int,?deadline:Float):TextureArrayPreparationStep {
 		#if sys if(delaySeconds>0)Sys.sleep(delaySeconds); #end
 		if(instantPreparation){if(onPrepareComplete!=null){var callback=onPrepareComplete;onPrepareComplete=null;callback();}return new TextureArrayPreparationStep(true,0,family.width*1.0*family.height*family.layerCount*4);}
 		var plan=plans.get(family),allocated:Float=0;
