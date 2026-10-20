@@ -57,7 +57,7 @@ class CompressedResidencyGpuOracle {
 		try {
 			for(i in 0...count) {
 				var source=Texture.fromKtx2Bytes(Ktx2Fixture.bc7Colors(16,16,levels,srgb,i%3));sources.push(source);
-				check(gl.supportsCompressedTextureArray(source.data),"native BPTC array support available");
+				check(gl.supportsTextureArraySource(source.data),"native BPTC array support available");
 				if(srgb) {var family=new TextureArrayFamily("compressed-authored-"+i);family.addTexture(source);source.data.allowFamilyPlacement=true;authored.push(family);}
 				var image=new Image(source);image.x=(i%8)*16;image.y=Std.int(i/8)*16;
 				image.textureSmoothing=gx.textures.TextureSmoothing.BILINEAR;root.addChild(image);

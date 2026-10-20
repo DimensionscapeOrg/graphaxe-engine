@@ -695,7 +695,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 						var denied=false;
 						if (!estimate(peers.slice(0,count),bytes*count,bytes*count,true).accepted) { treeFallback=true;denied=true; }
 						else if(bytes*count>options.maxAllocationBytes){stats.allocationLimitSkips++;denied=true;}
-						else if(!canPrepare(peers[0].data,preparer)){stats.preparationCapabilitySkips++;denied=true;}
+						else if(!canPrepareMembers(peers,count,preparer)){stats.preparationCapabilitySkips++;denied=true;}
 						else if(pendingTree==null && migration==null)startPreparation(peers,count,bytes,preparer);
 						if(denied && options.rejectedCandidateRetrySeconds>0)
 							arrayRejections.set(key,new AdmissionRejection(peers,count,now+options.rejectedCandidateRetrySeconds,admissionRevision,treeFallback));
@@ -747,7 +747,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			record.originalFamily=record.data.arrayFamily;record.originalLayer=record.data.arrayFamilyLayer;
 			record.producerConsent=record.data.allowFamilyPlacement;record.revision=record.data.contentRevision;
 			record.pixels=record.data.pixels;
-			record.payload=record.data.isCompressed() ? new TexturePayloadSnapshot(record.data) : null;
+			record.payload=record.data.isCompressed() || record.data.uploadOnly ? new TexturePayloadSnapshot(record.data) : null;
 			record.width=record.data.width;record.height=record.data.height;
 		}
 		for(record in members){record.preparing=true;record.queued=false;}
@@ -856,7 +856,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				var record=members[(offset+i)%members.length];
 				var data=record.data;
 				if (!arrays || !compatible(data,group.family) || data.multiBatchPriority!=0
-					|| (group.family.isCompressedFamily() && !record.replica.matchesSource())
+					|| ((data.isCompressed() || data.uploadOnly) && !record.replica.matchesSource())
 					|| data.placement!=record.placement || data.arrayFamily!=record.originalFamily || data.arrayFamilyLayer!=record.originalLayer
 					|| (record.producerConsent && !data.allowFamilyPlacement)) {
 					retireAliasMember(group,record); changed=true; continue;
@@ -963,7 +963,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			for (record in peers) {
 				if (pool.length>=options.maxScanPerFrame) break;
 				if (record.queued && !record.preparing && record.group==null && record.treeGroup==null && record.aliasGroup==null && record.data.placement==null
-					&& unassigned(record.data) && !record.data.isCompressed() && time-record.lastSeen<options.idleSeconds
+					&& unassigned(record.data) && !record.data.isCompressed() && !record.data.uploadOnly && time-record.lastSeen<options.idleSeconds
 					&& record.data.multiBatchPriority==0 && record.data.premultipliedAlpha==treePma
 					&& record.data.width+2<=maxPage && record.data.height+2<=maxPage) pool.push(record);
 			}
@@ -1163,7 +1163,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		var sources=[for(member in members)member.record.data],same=true,treeAllowed=true,area=0.0;
 		for(member in members) {
 			if(keyFor(member.record.data)!=keyFor(members[0].record.data) || !canPrepare(member.record.data,preparer))same=false;
-			if(member.record.data.isCompressed())treeAllowed=false;
+			if(member.record.data.isCompressed() || member.record.data.uploadOnly)treeAllowed=false;
 			// Borrow consenting producer regions, never release their original membership.
 			// Authored families without consent still cannot be packed or migrated.
 			if(member.record.data.arrayFamily!=null && member.record.group==null && !member.consent)treeAllowed=false;
@@ -1309,9 +1309,13 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return true;
 	}
 	private static function keyFor(data:TextureData):String return TexturePayloadSnapshot.layoutKey(data);
+	private static function canPrepareMembers(peers:Array<ResidencyRecord>,count:Int,preparer:ITextureArrayPreparationContext):Bool {
+		for(i in 0...count)if(!canPrepare(peers[i].data,preparer))return false;
+		return true;
+	}
 	private static function canPrepare(data:TextureData,preparer:ITextureArrayPreparationContext):Bool return preparer!=null
-		&& (!data.isCompressed() || (Std.isOfType(preparer,gx.rendering.ICompressedTextureArrayPreparationContext)
-			&& (cast preparer:gx.rendering.ICompressedTextureArrayPreparationContext).supportsCompressedTextureArray(data)));
+		&& ((!data.isCompressed() && !data.uploadOnly) || (Std.isOfType(preparer,gx.rendering.ITextureArraySourcePreparationContext)
+			&& (cast preparer:gx.rendering.ITextureArraySourcePreparationContext).supportsTextureArraySource(data)));
 	private static function unassigned(data:TextureData):Bool return eligible(data) && data.placement==null
 		&& (data.arrayFamily==null || data.allowFamilyPlacement) && data.multiBatchPriority==0;
 	private static function eligible(data:TextureData):Bool {
@@ -1426,7 +1430,7 @@ private class AdmissionSource {
 		width=data.width;height=data.height;revision=data.contentRevision;pma=data.premultipliedAlpha;
 		family=data.arrayFamily;layer=data.arrayFamilyLayer;consent=data.allowFamilyPlacement;
 		automatic=data.automaticBatching;pixels=data.pixels;
-		payload=data.isCompressed() ? new TexturePayloadSnapshot(data) : null;
+		payload=data.isCompressed() || data.uploadOnly ? new TexturePayloadSnapshot(data) : null;
 	}
 	public function matches(data:TextureData):Bool return !data.disposed && width==data.width && height==data.height
 		&& revision==data.contentRevision && pma==data.premultipliedAlpha && family==data.arrayFamily && layer==data.arrayFamilyLayer
@@ -1565,7 +1569,7 @@ private class ResidencyMigrationMember {
 		this.record=record;var data=record.data;family=data.arrayFamily;layer=data.arrayFamilyLayer;revision=data.contentRevision;
 		width=data.width;height=data.height;consent=data.allowFamilyPlacement;pma=data.premultipliedAlpha;oldPlacement=data.placement;
 		pixels=data.pixels;
-		payload=data.isCompressed() ? new TexturePayloadSnapshot(data) : null;
+		payload=data.isCompressed() || data.uploadOnly ? new TexturePayloadSnapshot(data) : null;
 		owner=record.group!=null ? cast record.group : record.aliasGroup!=null ? cast record.aliasGroup : cast record.treeGroup;
 	}
 	public function matches():Bool {

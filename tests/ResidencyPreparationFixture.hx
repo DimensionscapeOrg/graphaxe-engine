@@ -8,9 +8,12 @@ import gx.textures._internal.TexturePixelPreparation;
 import gx.textures._internal.TextureLayerPreparation;
 
 /** Test adapter only: real row plans and allocation-only acknowledgements, no graphics device. */
-class ResidencyPreparationFixture implements gx.rendering.ICompressedTextureArrayPreparationContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITextureGenerationContext {
+class ResidencyPreparationFixture implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITextureGenerationContext {
 	public var compressedSupported:Bool=true;
-	public function supportsCompressedTextureArray(data:TextureData):Bool return compressedSupported && gx.textures.TexturePayloadSnapshot.canBorrow(data);
+	public var reloadSupported:Bool=true;
+	public function supportsTextureArraySource(data:TextureData):Bool return (!data.isCompressed() || compressedSupported)
+		&& (!data.uploadOnly || reloadSupported) && gx.textures.TexturePayloadSnapshot.canBorrow(data)
+		&& (!data.uploadOnly || data.uploadSpec.rowBytes<=TextureArrayPreparation.RELOAD_STAGING_BYTES);
 	var generation=0;
 	public function getTextureGeneration():Int return generation;
 	public function invalidate():Void {

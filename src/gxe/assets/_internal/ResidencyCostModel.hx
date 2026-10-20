@@ -305,7 +305,7 @@ private class BenefitEntry {
 	public var kind:Int;
 	public function new(data:TextureData, capabilities:TextureBatchCapabilities,external:Bool) {
 		this.data = data; revision = data.contentRevision; width = data.width; height = data.height;
-		if(data.isCompressed() && gx.textures.TexturePayloadSnapshot.canBorrow(data))payload=new gx.textures.TexturePayloadSnapshot(data);
+		if((data.isCompressed() || data.uploadOnly) && gx.textures.TexturePayloadSnapshot.canBorrow(data))payload=new gx.textures.TexturePayloadSnapshot(data);
 		pma = data.premultipliedAlpha; family = data.arrayFamily; layer = data.arrayFamilyLayer;
 		consent = data.allowFamilyPlacement; automatic=data.automaticBatching; unit = ResidencyCostModel.unit(data,capabilities,external);
 		var backing = ResidencyCostModel.backingData(data,capabilities,external);

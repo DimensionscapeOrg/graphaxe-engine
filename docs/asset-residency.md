@@ -62,7 +62,7 @@ existing staged preparation/refresh adapters finish complete replacements. Raw
 external pins prevent unsafe retirement. Resource-generation changes invalidate
 unpinned managed backing and return sources through normal paced admission.
 
-## Compressed texture admission
+## Compressed and source-backed texture admission
 
 Retained CPU and bounded-reloadable GPU-only BC7/ASTC LDR payloads participate in the same discovery, workload evidence,
 paced preparation, publication, compaction and recovery scheduler. Compression does not
@@ -71,7 +71,7 @@ native dimensions, alpha convention, compression family/internal format and comp
 mip layout. Linear and sRGB formats, different ASTC block sizes and different mip counts stay
 separate. Repeating sources and incompatible or unsupported formats remain original.
 
-GX's optional `ICompressedTextureArrayPreparationContext` advertises format/layout support
+GX's optional `ITextureArraySourcePreparationContext` advertises format/source support
 for the existing array transport. The GL adapter uses immutable compressed storage and
 block-aligned subimage updates, including partial edge blocks and every authored mip.
 Allocation and transfer remain separate work units. Reservations, admission costs, minimum
@@ -91,7 +91,9 @@ GPU-only streamed KTX2 backings (`uploadOnly`) use their producer's optional `IT
 recipe. `TextureStream` provides it automatically; direct upload-queue clients can supply an
 independent streaming `reopen` callback. Compatible retained and streamed single-level sources
 can share an array. The same queue, admission costs and transfer allowance apply: there is no
-second scheduler or decoded staging image. The GL adapter shares one lazy 64 KiB reload strip
+second scheduler or decoded staging image. This also supports raw RGBA8 streams; retained and
+GPU-only raw sources with matching native dimensions/alpha share the same layout key and array.
+The GL adapter shares one lazy 64 KiB reload strip
 across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
 count as a retained managed/source payload. Metadata/provider overhead and the original stream's
 own staging are separate. Source rows exceeding that strip remain ineligible; recipes returning
@@ -105,6 +107,17 @@ or decompression is used. GPU-only sources without a valid recipe and formats/de
 immutable compressed array storage remain original; there is no CPU-atlas fallback. Existing mixed raw/array
 transition limitations still apply: no observed sampler-capacity evidence means no default
 promotion, even when the scene has many separate draws.
+
+RGBA8 reloads use the same existing preparation lane, deadline, byte/allocation limits and
+source lifetime rules. Replicas retain no complete CPU pixel buffer. Source-backed placements
+freeze the reload recipe/layout identity and retire when it changes or is revoked; they do not
+enter CPU regional refresh or CPU tree packing, including during migration. Whole-ship/application
+memory savings are not implied: original GPU textures remain alive alongside prepared arrays.
+Admission checks every selected member's transport capability, so an older CPU-only adapter
+declines a mixed retained/streamed cohort regardless of ordering. The source-capability interface
+and `supportsTextureArraySource` query replace the earlier compressed-only names; custom
+compressed adapters need to implement this generalized metadata-only query. Unknown/unreloadable
+GPU sources still remain on their original backing.
 
 Native desktop Lime must include the corrected `compressedTexImage3D` and
 `compressedTexSubImage3D` bindings. Older bindings incorrectly compiled those calls only for

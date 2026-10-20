@@ -13,20 +13,21 @@ import gxe.assets.AssetResidencyOptions;
 import gxe.assets._internal.ResidencyCoordinator;
 import support.Ktx2Fixture;
 
-/** Native file -> bounded GPU-only stream -> bounded compressed array. No GPU-copy dependency. */
+/** Native files -> bounded GPU-only RGBA/BC7 streams -> bounded arrays. No GPU-copy dependency. */
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx._internal.lime.rendering.GLRenderContext)
 @:access(gxe.assets._internal.ResidencyCoordinator)
-class StreamedCompressedResidencyGpuOracle {
+class StreamedTextureResidencyGpuOracle {
 	public static function run(runtime:GraphaxeRuntime):Dynamic {
 		var cases:Array<Dynamic>=[],errors:Array<String>=[],checks=0;
-		for(srgb in [false,true]) {
-			var result=runCase(runtime,srgb);cases.push(result);checks+=result.assertions;
+		for(kind in ["rgba-straight","rgba-pma","bc7-linear","bc7-srgb"]) {
+			var result=runCase(runtime,kind);cases.push(result);checks+=result.assertions;
 			for(error in (cast result.errors:Array<String>))errors.push(error);
 		}
 		return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
 	}
-	static function runCase(runtime:GraphaxeRuntime,srgb:Bool):Dynamic {
+	static function runCase(runtime:GraphaxeRuntime,kind:String):Dynamic {
+		var raw=StringTools.startsWith(kind,"rgba"),srgb=kind=="bc7-srgb",pma=kind=="rgba-pma",layerBytes=raw ? 16384 : 4096;
 		var gl:gx._internal.lime.rendering.GLRenderContext=cast runtime.context;
 		gl.getMaxBatchTextureSlots();var count=gl.getMaxBatchTextureSlots()+4,height=Std.int(Math.ceil(count/8))*16;
 		var checks=0,errors:Array<String>=[],before=0,after=0,largestStep=0,now=0.0;
@@ -41,7 +42,7 @@ class StreamedCompressedResidencyGpuOracle {
 		function draw():Int return painter.renderToTarget(root,gl,target.renderTarget,128,height,new Matrix(),1,0x193547,1,true).drawCalls;
 		function compare():Void {
 			var actual=gl.captureRenderTarget(target.renderTarget);
-			for(y in 0...height)for(x in 0...128)check(actual.getPixel32(x,y)==reference.getPixel32(x,y),"streamed/reloaded compressed pixel parity");
+			for(y in 0...height)for(x in 0...128)check(actual.getPixel32(x,y)==reference.getPixel32(x,y),"streamed/reloaded pixel parity");
 			actual.dispose();
 		}
 		function step():Void {
@@ -49,37 +50,37 @@ class StreamedCompressedResidencyGpuOracle {
 			largestStep=Std.int(Math.max(largestStep,manager.stats.lastPreparedUploadBytes));
 			check(manager.stats.lastPreparedUploadBytes<=512 && manager.stats.lastCpuCopyBytes==0,"reload shares existing transfer quota without CPU atlas copies");
 		}
-		function load():Void {for(i in 0...400){check(queue.advance()<=512,"original stream quota");if(stream.residentCount==count)break;}check(stream.residentCount==count,"all original streams complete");}
+		function load():Void {for(i in 0...2000){check(queue.advance()<=512,"original stream quota");if(stream.residentCount==count)break;}check(stream.residentCount==count,"all original streams complete");}
 		try {
 			#if sys
 			for(phase in 0...3) {
-				var path=haxe.io.Path.join([Sys.getCwd(),".tmp-residency-"+srgb+"-"+phase+"-"+Date.now().getTime()+".ktx2"]);
-				paths.push(path);sys.io.File.saveBytes(path,Ktx2Fixture.bc7Colors(64,64,1,srgb,phase));
+				var path=haxe.io.Path.join([Sys.getCwd(),".tmp-residency-"+kind+"-"+phase+"-"+Date.now().getTime()+".ktx2"]);
+				paths.push(path);sys.io.File.saveBytes(path,raw ? Ktx2Fixture.rgbaColors(64,64,pma,phase) : Ktx2Fixture.bc7Colors(64,64,1,srgb,phase));
 			}
 			for(i in 0...count) {sources.push(stream.addKtx2Level("item"+i,paths[i%3],0));stream.request("item"+i);}
 			load();
 			for(i in 0...count) {
-				var source=sources[i];check(source.data.uploadOnly && source.data.compressed==null && source.data.pixels==null,"original has no CPU block payload");
-				check(gl.supportsCompressedTextureArray(source.data) && source.data.rowSource.valid,"actual stream exposes compatible reload recipe");
+				var source=sources[i];check(source.data.uploadOnly && source.data.compressed==null && source.data.pixels==null,"original has no CPU pixel/block payload");
+				check(gl.supportsTextureArraySource(source.data) && source.data.rowSource.valid,"actual stream exposes compatible reload recipe");
 				var image=new Image(source);image.width=image.height=16;image.x=(i%8)*16;image.y=Std.int(i/8)*16;root.addChild(image);
 			}
 			step();before=draw();reference=gl.captureRenderTarget(target.renderTarget);
-			for(i in 0...700){step();after=draw();compare();if(manager.stats.promoted==count)break;}
+			for(i in 0...2000){step();after=draw();compare();if(manager.stats.promoted==count)break;}
 			check(before==2 && after==1 && manager.stats.promoted==count,"GPU-only streams batch from two submissions to one");
-			check(manager.stats.residentBytes==count*4096 && queue.residentBytes==count*4096,"original and managed GPU allocations remain separately accounted");
+			check(manager.stats.residentBytes==count*layerBytes && queue.residentBytes==count*layerBytes,"original and managed GPU allocations remain separately accounted");
 			check(gl.getTextureMemoryStats().stagingCpuBytes==65536,"one renderer-owned bounded reload strip");
-			var memory=manager.inspectMemory(gl);check(memory.sourceCpuBytes==0 && memory.managedCpuBytes==0,"no hidden complete source or replica block buffers");
+			var memory=manager.inspectMemory(gl);check(memory.sourceCpuBytes==0 && memory.managedCpuBytes==0,"no hidden complete source or replica pixel/block buffers");
 			var oldData=sources[0].data,oldRecipe=oldData.rowSource;
 			gl.invalidate();queue.advance();check(!oldRecipe.valid,"context recovery revokes the old producer lease");step();
 			check(manager.stats.promoted==0,"lost arrays retire before replacement source sampling");load();
 			check(sources[0].data!=oldData && sources[0].data.rowSource.valid,"stable stream handle receives a new recoverable source generation");
-			for(i in 0...700){step();draw();compare();if(manager.stats.promoted==count)break;}
+			for(i in 0...2000){step();draw();compare();if(manager.stats.promoted==count)break;}
 			check(manager.stats.promoted==count && manager.stats.contextResets==1,"normal discovery republishes recovered GPU-only sources");
 			for(i in 2...count)sources[i].data.automaticBatching=false;step();
 			options.migrationEnabled=true;options.minimumCompactionBytes=1;options.minimumMigrationAgeSeconds=0;options.migrationIntervalSeconds=.01;
-			for(i in 0...80){step();draw();compare();if(manager.stats.migrations>0)break;}
-			check(manager.stats.migrations>0 && manager.stats.residentBytes==8192,"GPU-only sparse array compacts through the same bounded reload path");
-			check(manager.stats.peakReservedBytes>=count*4096+8192,"old/new compressed generation overlap is reserved");
+			for(i in 0...160){step();draw();compare();if(manager.stats.migrations>0)break;}
+			check(manager.stats.migrations>0 && manager.stats.residentBytes==2*layerBytes,"GPU-only sparse array compacts through the same bounded reload path");
+			check(manager.stats.peakReservedBytes>=count*layerBytes+2*layerBytes,"old/new generation overlap is reserved");
 			manager.close();draw();compare();
 			options.migrationEnabled=false;options.requireBatchBenefitEvidence=false;options.minimumUsedFrames=1;
 			manager=new ResidencyCoordinator(options);painter.textureUsageObserver=manager;
@@ -93,13 +94,13 @@ class StreamedCompressedResidencyGpuOracle {
 			#else
 			throw "Native streaming file oracle requires sys.";
 			#end
-		} catch(error:Dynamic)errors.push("srgb="+srgb+": "+Std.string(error));
+		} catch(error:Dynamic)errors.push(kind+": "+Std.string(error));
 		manager.close();root.dispose();stream.dispose();queue.advance();queue.dispose();
 		if(reference!=null)reference.dispose();target.dispose();
 		#if sys
 		for(path in paths)if(sys.FileSystem.exists(path))sys.FileSystem.deleteFile(path);
 		#end
 		runtime.invalidateRenderStateCache();
-		return {success:errors.length==0,assertions:checks,errors:errors,srgb:srgb,beforeDraws:before,afterDraws:after,largestUploadStep:largestStep};
+		return {success:errors.length==0,assertions:checks,errors:errors,kind:kind,beforeDraws:before,afterDraws:after,largestUploadStep:largestStep};
 	}
 }
