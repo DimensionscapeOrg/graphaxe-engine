@@ -13,21 +13,21 @@ import gxe.assets.AssetResidencyOptions;
 import gxe.assets._internal.ResidencyCoordinator;
 import support.Ktx2Fixture;
 
-/** Native files -> bounded GPU-only RGBA/BC7 streams -> bounded arrays. No GPU-copy dependency. */
+/** Native PNG/KTX2 files -> bounded GPU-only streams -> bounded arrays. No GPU-copy dependency. */
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx._internal.lime.rendering.GLRenderContext)
 @:access(gxe.assets._internal.ResidencyCoordinator)
 class StreamedTextureResidencyGpuOracle {
 	public static function run(runtime:GraphaxeRuntime):Dynamic {
 		var cases:Array<Dynamic>=[],errors:Array<String>=[],checks=0;
-		for(kind in ["rgba-straight","rgba-pma","bc7-linear","bc7-srgb"]) {
+		for(kind in ["png-rgba","png-rgb","rgba-straight","rgba-pma","bc7-linear","bc7-srgb"]) {
 			var result=runCase(runtime,kind);cases.push(result);checks+=result.assertions;
 			for(error in (cast result.errors:Array<String>))errors.push(error);
 		}
 		return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
 	}
 	static function runCase(runtime:GraphaxeRuntime,kind:String):Dynamic {
-		var raw=StringTools.startsWith(kind,"rgba"),srgb=kind=="bc7-srgb",pma=kind=="rgba-pma",layerBytes=raw ? 16384 : 4096;
+		var png=StringTools.startsWith(kind,"png"),raw=png || StringTools.startsWith(kind,"rgba"),srgb=kind=="bc7-srgb",pma=kind=="rgba-pma",layerBytes=raw ? 16384 : 4096;
 		var gl:gx._internal.lime.rendering.GLRenderContext=cast runtime.context;
 		gl.getMaxBatchTextureSlots();var count=gl.getMaxBatchTextureSlots()+4,height=Std.int(Math.ceil(count/8))*16;
 		var checks=0,errors:Array<String>=[],before=0,after=0,largestStep=0,now=0.0;
@@ -35,8 +35,12 @@ class StreamedTextureResidencyGpuOracle {
 		var options=new AssetResidencyOptions();options.minimumAgeSeconds=0;options.minimumUsedFrames=2;options.maintenanceMilliseconds=100;
 		options.maxPromotionBytesPerFrame=512;options.adaptiveUploadBudget=false;options.migrationEnabled=false;
 		var manager=new ResidencyCoordinator(options),painter=new Painter(),root=new Sprite();painter.textureUsageObserver=manager;
-		var queue=new TextureUploadQueue(function()return gl,gl.isFrameActive,null,256,512,1048576);
-		var streamOptions=new TextureStreamOptions(0,0,MANUAL,false);streamOptions.uploadQueue=queue;
+		// This test intentionally opens all original jobs together. Their reservations and later
+		// reloads share one explicit 8 MiB allowance; decoder reuse is measured separately below.
+		var queue=new TextureUploadQueue(function()return gl,gl.isFrameActive,null,256,512,1048576,256,65536,8388608);
+		var streamOptions=new TextureStreamOptions(0,0,MANUAL,false);streamOptions.uploadQueue=queue;streamOptions.pngRowUploads=png;
+		var peakReloadDecoderBytes:Float=0;
+		var blocker:gx.textures.TextureDecoderBudget.TextureDecoderReservation=null;
 		var stream=new TextureStream(runtime.assets,streamOptions,runtime),sources:Array<Texture>=[],paths:Array<String>=[];
 		var target=runtime.createRenderTexture(128,height,true,false,1),reference:gx.display.BitmapData=null;
 		function draw():Int return painter.renderToTarget(root,gl,target.renderTarget,128,height,new Matrix(),1,0x193547,1,true).drawCalls;
@@ -49,15 +53,23 @@ class StreamedTextureResidencyGpuOracle {
 			now+=.02;manager.advance(now,gl.supportsTextureArrays(),gl.getMaxTextureSize(),gl,gl,gl);
 			largestStep=Std.int(Math.max(largestStep,manager.stats.lastPreparedUploadBytes));
 			check(manager.stats.lastPreparedUploadBytes<=512 && manager.stats.lastCpuCopyBytes==0,"reload shares existing transfer quota without CPU atlas copies");
+			if(png) {
+				var decoderBytes=gl.getTextureMemoryStats().decoderReservedBytes;
+				peakReloadDecoderBytes=Math.max(peakReloadDecoderBytes,decoderBytes);
+				check(decoderBytes<=queue.maxDecoderBytes,"array decoder reservations obey the producer's aggregate allowance");
+				if(blocker==null && stream.residentCount==count)check(decoderBytes==queue.decoderAllocatedBytes,
+					"completed originals and context report the same active reload reservation, not two pools");
+			}
 		}
 		function load():Void {for(i in 0...2000){check(queue.advance()<=512,"original stream quota");if(stream.residentCount==count)break;}check(stream.residentCount==count,"all original streams complete");}
 		try {
 			#if sys
 			for(phase in 0...3) {
-				var path=haxe.io.Path.join([Sys.getCwd(),".tmp-residency-"+kind+"-"+phase+"-"+Date.now().getTime()+".ktx2"]);
-				paths.push(path);sys.io.File.saveBytes(path,raw ? Ktx2Fixture.rgbaColors(64,64,pma,phase) : Ktx2Fixture.bc7Colors(64,64,1,srgb,phase));
+				var path=haxe.io.Path.join([Sys.getCwd(),".tmp-residency-"+kind+"-"+phase+"-"+Date.now().getTime()+(png ? ".png" : ".ktx2")]);
+				paths.push(path);sys.io.File.saveBytes(path,png ? support.PngFixture.encode(64,64,kind=="png-rgb" ? 3 : 4,17,null,phase)
+					: raw ? Ktx2Fixture.rgbaColors(64,64,pma,phase) : Ktx2Fixture.bc7Colors(64,64,1,srgb,phase));
 			}
-			for(i in 0...count) {sources.push(stream.addKtx2Level("item"+i,paths[i%3],0));stream.request("item"+i);}
+			for(i in 0...count) {sources.push(png ? stream.addPath("item"+i,paths[i%3]) : stream.addKtx2Level("item"+i,paths[i%3],0));stream.request("item"+i);}
 			load();
 			for(i in 0...count) {
 				var source=sources[i];check(source.data.uploadOnly && source.data.compressed==null && source.data.pixels==null,"original has no CPU pixel/block payload");
@@ -65,10 +77,18 @@ class StreamedTextureResidencyGpuOracle {
 				var image=new Image(source);image.width=image.height=16;image.x=(i%8)*16;image.y=Std.int(i/8)*16;root.addChild(image);
 			}
 			step();before=draw();reference=gl.captureRenderTarget(target.renderTarget);
+			if(png) {
+				blocker=queue.decoderBudget.tryReserve(queue.decoderBudget.availableBytes);check(blocker!=null,"hold shared decoder allowance");
+				for(i in 0...10){step();draw();compare();}
+				check(manager.stats.promoted==0 && manager.stats.pendingPreparationBytes>0,"busy decoder budget yields without publishing");
+				check(manager.stats.preparationFailures==0 && gl.getTextureMemoryStats().decoderReservedBytes==0,"waiting opens no decoder and is not a failure/retry");
+				blocker.release();blocker=null;
+			}
 			for(i in 0...2000){step();after=draw();compare();if(manager.stats.promoted==count)break;}
 			check(before==2 && after==1 && manager.stats.promoted==count,"GPU-only streams batch from two submissions to one");
 			check(manager.stats.residentBytes==count*layerBytes && queue.residentBytes==count*layerBytes,"original and managed GPU allocations remain separately accounted");
 			check(gl.getTextureMemoryStats().stagingCpuBytes==65536,"one renderer-owned bounded reload strip");
+			if(png)check(peakReloadDecoderBytes>0 && peakReloadDecoderBytes<160000,"one active row decoder, independent of array layer count");
 			var memory=manager.inspectMemory(gl);check(memory.sourceCpuBytes==0 && memory.managedCpuBytes==0,"no hidden complete source or replica pixel/block buffers");
 			var oldData=sources[0].data,oldRecipe=oldData.rowSource;
 			gl.invalidate();queue.advance();check(!oldRecipe.valid,"context recovery revokes the old producer lease");step();
@@ -90,17 +110,20 @@ class StreamedTextureResidencyGpuOracle {
 			var cancelled=sources[0].data;stream.remove("item0");options.maxResidentBytes=1;step();
 			check(!cancelled.rowSource.valid && manager.stats.pendingPreparationBytes==0,"producer release cancels the unpublished generation");
 			manager.close();queue.advance();check(cancelled.disposed,"only the original stream owner retires released storage");
+			check(queue.decoderAllocatedBytes==0 && gl.getTextureMemoryStats().decoderReservedBytes==0,"cancellation releases all decoder reservations");
 			check(lime.graphics.opengl.GL.getError()==lime.graphics.opengl.GL.NO_ERROR,"no GL errors through reload lifecycle");
 			#else
 			throw "Native streaming file oracle requires sys.";
 			#end
 		} catch(error:Dynamic)errors.push(kind+": "+Std.string(error));
+		if(blocker!=null)blocker.release();
 		manager.close();root.dispose();stream.dispose();queue.advance();queue.dispose();
 		if(reference!=null)reference.dispose();target.dispose();
 		#if sys
 		for(path in paths)if(sys.FileSystem.exists(path))sys.FileSystem.deleteFile(path);
 		#end
 		runtime.invalidateRenderStateCache();
-		return {success:errors.length==0,assertions:checks,errors:errors,kind:kind,beforeDraws:before,afterDraws:after,largestUploadStep:largestStep};
+		return {success:errors.length==0,assertions:checks,errors:errors,kind:kind,beforeDraws:before,afterDraws:after,
+			largestUploadStep:largestStep,peakReloadDecoderBytes:peakReloadDecoderBytes};
 	}
 }

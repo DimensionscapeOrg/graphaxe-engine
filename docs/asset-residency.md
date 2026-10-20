@@ -87,17 +87,24 @@ placements immediately and retire through normal maintenance; new compatible coh
 be admitted. They never enter the RGBA regional-refresh adapter. In-place block edits require the
 same content-revision notification as other source edits.
 
-GPU-only streamed KTX2 backings (`uploadOnly`) use their producer's optional `ITextureRowSource`
+GPU-only streamed KTX2 and opted-in PNG backings (`uploadOnly`) use their producer's optional `ITextureRowSource`
 recipe. `TextureStream` provides it automatically; direct upload-queue clients can supply an
 independent streaming `reopen` callback. Compatible retained and streamed single-level sources
 can share an array. The same queue, admission costs and transfer allowance apply: there is no
 second scheduler or decoded staging image. This also supports raw RGBA8 streams; retained and
 GPU-only raw sources with matching native dimensions/alpha share the same layout key and array.
+Native RGB8/RGBA8 PNG reloads use the same row transport and remain straight-alpha. Their readers
+reserve the original upload queue's `TextureDecoderBudget` before opening an input, yield without
+failure while it is busy, and release it after a layer or on cancellation. This is not another
+engine scheduling lane. PNG load selection remains opt-in; eager/default PNG policy is unchanged.
 The GL adapter shares one lazy 64 KiB reload strip
 across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
 count as a retained managed/source payload. Metadata/provider overhead and the original stream's
 own staging are separate. Source rows exceeding that strip remain ineligible; recipes returning
 non-streaming inputs fail preparation explicitly. Cancellation closes independent readers, including late async delivery.
+`inspectMemory().context.decoderReservedBytes` reports active array codec reservations. These may
+also appear in the producer's shared decoder budget; do not add the same allowance twice or treat
+native-state estimates as measured heap allocations.
 
 The producer revokes the recipe on release or generation loss; placements decline immediately
 and retained scene commands are invalidated. Only the original stream/queue owns its source
