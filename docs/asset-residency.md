@@ -101,6 +101,15 @@ Initial PNG requests also share that allowance: registration probes only the 33-
 then existing queue advancement starts at most one decoder per step by default. Temporarily busy
 memory queues the original load instead of selecting whole-image fallback. Decoder starts have
 their own bound (`maxDecoderStartsPerStep`), separate from the normal transfer-byte limits.
+An explicit GX queue can now borrow `ITextureWorkExecutor` for native file PNG reads/decode.
+The same executor follows its reload recipes; `IAsyncTextureRowReader` yields while one bounded
+worker strip is pending. Its extra strip is included in the shared decoder allowance, not another
+engine memory pool or scheduling lane. Source transfer is explicit (`IWorkerAssetByteSource`),
+and all GPU work/publication stays at existing safe boundaries. Cancelling an active read revokes
+publication immediately but keeps its allowance until worker cleanup; the producer budget can
+therefore temporarily include cancelled work no longer attached to an active array plan. The
+executor is caller-owned and must outlive its dependent queues/recipes. Default PNG loading is
+unchanged; see [native background validation](png-background-validation-2026-10-17.md).
 The GL adapter shares one lazy 64 KiB reload strip
 across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
 count as a retained managed/source payload. Metadata/provider overhead and the original stream's
