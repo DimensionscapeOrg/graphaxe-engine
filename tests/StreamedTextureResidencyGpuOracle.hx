@@ -35,11 +35,11 @@ class StreamedTextureResidencyGpuOracle {
 		var options=new AssetResidencyOptions();options.minimumAgeSeconds=0;options.minimumUsedFrames=2;options.maintenanceMilliseconds=100;
 		options.maxPromotionBytesPerFrame=512;options.adaptiveUploadBudget=false;options.migrationEnabled=false;
 		var manager=new ResidencyCoordinator(options),painter=new Painter(),root=new Sprite();painter.textureUsageObserver=manager;
-		// This test intentionally opens all original jobs together. Their reservations and later
-		// reloads share one explicit 8 MiB allowance; decoder reuse is measured separately below.
-		var queue=new TextureUploadQueue(function()return gl,gl.isFrameActive,null,256,512,1048576,256,65536,8388608);
+		// All PNG requests arrive together; the shared allowance can hold only one 64x64 decoder.
+		var queue=new TextureUploadQueue(function()return gl,gl.isFrameActive,null,256,512,1048576,256,65536,147983);
 		var streamOptions=new TextureStreamOptions(0,0,MANUAL,false);streamOptions.uploadQueue=queue;streamOptions.pngRowUploads=png;
 		var peakReloadDecoderBytes:Float=0;
+		var peakInitialDecoderBytes=0,maxDecoderStarts=0;
 		var blocker:gx.textures.TextureDecoderBudget.TextureDecoderReservation=null;
 		var stream=new TextureStream(runtime.assets,streamOptions,runtime),sources:Array<Texture>=[],paths:Array<String>=[];
 		var target=runtime.createRenderTexture(128,height,true,false,1),reference:gx.display.BitmapData=null;
@@ -61,7 +61,21 @@ class StreamedTextureResidencyGpuOracle {
 					"completed originals and context report the same active reload reservation, not two pools");
 			}
 		}
-		function load():Void {for(i in 0...2000){check(queue.advance()<=512,"original stream quota");if(stream.residentCount==count)break;}check(stream.residentCount==count,"all original streams complete");}
+		function load():Void {
+			// A single decoder with a 256-byte staging strip advances one row per visit;
+			// reserve enough synthetic boundaries for all 36 sixty-four-row originals.
+			for(i in 0...4096) {
+				check(queue.advance()<=512,"original stream quota");
+				if(png) {
+					peakInitialDecoderBytes=Std.int(Math.max(peakInitialDecoderBytes,queue.decoderAllocatedBytes));
+					maxDecoderStarts=Std.int(Math.max(maxDecoderStarts,queue.lastDecoderStarts));
+					check(queue.lastDecoderStarts<=1 && queue.decoderAllocatedBytes<=queue.maxDecoderBytes,"burst startup and decoder-memory limits");
+				}
+				if(stream.residentCount==count)break;
+			}
+			check(stream.residentCount==count,"all original streams complete: resident="+stream.residentCount+", waiting="+queue.waitingDecoderCount);
+			if(png)for(i in 0...count)check(stream.getEntry("item"+i).loadPath=="png-rows" && stream.getEntry("item"+i).fallbackReason==null,"busy memory never chooses a whole-image fallback");
+		}
 		try {
 			#if sys
 			for(phase in 0...3) {
@@ -70,6 +84,13 @@ class StreamedTextureResidencyGpuOracle {
 					: raw ? Ktx2Fixture.rgbaColors(64,64,pma,phase) : Ktx2Fixture.bc7Colors(64,64,1,srgb,phase));
 			}
 			for(i in 0...count) {sources.push(png ? stream.addPath("item"+i,paths[i%3]) : stream.addKtx2Level("item"+i,paths[i%3],0));stream.request("item"+i);}
+			if(png) {
+				check(queue.waitingDecoderCount==count && queue.decoderAllocatedBytes==0,"registration probes only headers, not decoder state");
+				blocker=queue.decoderBudget.tryReserve(queue.maxDecoderBytes);var gpuBefore=gl.getVideoMemoryBytes();
+				for(i in 0...3){check(queue.advance()==0 && queue.lastDecoderStarts==0,"busy initial memory waits without startup");}
+				check(gl.getVideoMemoryBytes()==gpuBefore && stream.residentCount==0,"waiting decoder allocates no GPU storage");
+				blocker.release();blocker=null;
+			}
 			load();
 			for(i in 0...count) {
 				var source=sources[i];check(source.data.uploadOnly && source.data.compressed==null && source.data.pixels==null,"original has no CPU pixel/block payload");
@@ -124,6 +145,7 @@ class StreamedTextureResidencyGpuOracle {
 		#end
 		runtime.invalidateRenderStateCache();
 		return {success:errors.length==0,assertions:checks,errors:errors,kind:kind,beforeDraws:before,afterDraws:after,
-			largestUploadStep:largestStep,peakReloadDecoderBytes:peakReloadDecoderBytes};
+			largestUploadStep:largestStep,peakReloadDecoderBytes:peakReloadDecoderBytes,
+			peakInitialDecoderBytes:peakInitialDecoderBytes,maxDecoderStarts:maxDecoderStarts,decoderLimit:queue.maxDecoderBytes};
 	}
 }

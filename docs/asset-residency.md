@@ -97,6 +97,10 @@ Native RGB8/RGBA8 PNG reloads use the same row transport and remain straight-alp
 reserve the original upload queue's `TextureDecoderBudget` before opening an input, yield without
 failure while it is busy, and release it after a layer or on cancellation. This is not another
 engine scheduling lane. PNG load selection remains opt-in; eager/default PNG policy is unchanged.
+Initial PNG requests also share that allowance: registration probes only the 33-byte header,
+then existing queue advancement starts at most one decoder per step by default. Temporarily busy
+memory queues the original load instead of selecting whole-image fallback. Decoder starts have
+their own bound (`maxDecoderStartsPerStep`), separate from the normal transfer-byte limits.
 The GL adapter shares one lazy 64 KiB reload strip
 across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
 count as a retained managed/source payload. Metadata/provider overhead and the original stream's
