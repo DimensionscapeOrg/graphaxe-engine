@@ -1,6 +1,7 @@
 package;
 
 import gx.assets._internal.FileAssetSource;
+import gx.assets.IWorkerAssetByteSource;
 import gx.display.BitmapData;
 import gx.display.Image;
 import gx.display.Sprite;
@@ -15,8 +16,9 @@ import gx.textures.TextureUploadQueue.TextureUploadTicket;
 import gx.textures.TextureWorkExecutor;
 import gx.utils.TimeTools;
 
-/** Native, opt-in, real ENTER_FRAME comparison. Same files/quotas and real GL, no sleeps,
- * synthetic clock, GPU finish, per-frame readbacks or changed application frame cap.
+/** Native, opt-in, real ENTER_FRAME comparison. Same files/quotas and real GL; the frame loop
+ * never sleeps. Optional test-only encoded-read latency is explicitly recorded. No synthetic clock,
+ * GPU finish, per-frame readbacks or changed application frame cap.
  * Reference validation/setup/cleanup are excluded from measured loading boundaries.
  */
 @:access(gx.runtime.GraphaxeRuntime)
@@ -25,6 +27,10 @@ class PngRowFrameProfile extends Sprite {
 	#if ((cpp || neko) && !macro)
 	var gl:gx._internal.lime.rendering.GLRenderContext;
 	var executor:TextureWorkExecutor;
+	var executors:Map<Int, TextureWorkExecutor> = [];
+	var configurations:Array<PngRowFrameConfiguration>;
+	var settings:PngRowFrameProfileOptions;
+	var inputs:Array<ProfileFileSource>;
 	var queue:TextureUploadQueue;
 	var tickets:Array<TextureUploadTicket>;
 	var items:Array<Dynamic> = [];
@@ -34,8 +40,8 @@ class PngRowFrameProfile extends Sprite {
 	var reference:BitmapData;
 	var painter = new Painter();
 	var scene = new Sprite();
-	// First pair warms both paths. The measured pairs alternate their order.
-	var order = [false, true, true, false, false, true, true, false];
+	// Each configuration warms once. Measured rounds alternate direction to limit order bias.
+	var order:Array<Int> = [];
 	var trial:Int = 0;
 	var phase:Int = 0;
 	var started:Float;
@@ -51,13 +57,32 @@ class PngRowFrameProfile extends Sprite {
 	var viewHeight:Int;
 	var liveFrames:Int = 0;
 	var owner:GraphaxeRuntime;
-	public function new(owner:GraphaxeRuntime) {
+	public function new(owner:GraphaxeRuntime, ?settings:PngRowFrameProfileOptions) {
 		super(); this.owner = owner; gl = cast owner.context; addChild(scene);
+		this.settings = settings != null ? {configurations:settings.configurations, samples:settings.samples,
+			datasetIds:settings.datasetIds, readDelaySeconds:settings.readDelaySeconds} : {};
+		configurations = this.settings.configurations != null ? this.settings.configurations.copy() : [
+			{id:"inline", workers:0, stripBytes:65536}, {id:"worker-1-64k", workers:1, stripBytes:65536}
+		];
+		var samples = this.settings.samples != null ? this.settings.samples : 3;
+		if (configurations.length == 0 || samples < 1 || samples > 16) throw "Invalid PNG frame profile trials.";
+		if (this.settings.readDelaySeconds == null) this.settings.readDelaySeconds = 0;
+		if (!Math.isFinite(this.settings.readDelaySeconds) || this.settings.readDelaySeconds < 0 || this.settings.readDelaySeconds > .01)
+			throw "Invalid simulated PNG read delay.";
+		for (i in 0...configurations.length) {
+			var config = configurations[i];
+			if (config.workers < 0 || config.workers > 8 || config.stripBytes < 4 || config.stripBytes > 1048576)
+				throw "Invalid PNG frame configuration.";
+			order.push(i);
+		}
+		for (sample in 0...samples) for (i in 0...configurations.length)
+			order.push(sample % 2 == 0 ? configurations.length - i - 1 : i);
 		var path = Sys.getEnv("GX_TEXTURE_BENCHMARK_MANIFEST");
 		if (path == null) throw "Set GX_TEXTURE_BENCHMARK_MANIFEST for the PNG frame profile.";
 		var manifest:Dynamic = haxe.Json.parse(sys.io.File.getContent(path));
+		var datasets = this.settings.datasetIds != null ? this.settings.datasetIds : ["equipment102", "background1024"];
 		for (dataset in (cast manifest.datasets:Array<Dynamic>))
-			if (dataset.id == "equipment102" || dataset.id == "background1024")
+			if (datasets.indexOf(dataset.id) >= 0)
 				for (item in (cast dataset.items:Array<Dynamic>)) items.push(item);
 		if (items.length == 0) throw "PNG frame profile has no equipment/background inputs.";
 		for (item in items) if (haxe.crypto.Sha256.make(sys.io.File.getBytes(item.source)).toHex() != item.sha256)
@@ -74,7 +99,8 @@ class PngRowFrameProfile extends Sprite {
 		var pixel = new BitmapData(1, 1, true, 0xFF193547); placeholder = Texture.fromBitmapData(pixel); pixel.dispose(); placeholder.data.automaticBatching = false;
 		for (image in images) { image.texture = placeholder; image.width = image.height = 64; }
 		for (texture in eager) texture.dispose();
-		executor = new TextureWorkExecutor(1, 8);
+		for (config in configurations) if (config.workers > 0 && !executors.exists(config.workers))
+			executors.set(config.workers, new TextureWorkExecutor(config.workers, 8));
 		addEventListener(Event.ENTER_FRAME, tick);
 	}
 	function options():TextureOptions return new TextureOptions(1, false, false);
@@ -95,17 +121,20 @@ class PngRowFrameProfile extends Sprite {
 		} catch (error:Dynamic) { errors.push(Std.string(error)); finish(); }
 	}
 	function begin():Void {
+		var config = configurations[order[trial]];
+		executor = executors.get(config.workers);
 		queue = new TextureUploadQueue(function() return gl, gl.isFrameActive, null, 262144, 262144,
-			134217728, 256, 65536, 1048576, null, 1, order[trial] ? executor : null, 65536);
-		tickets = []; frameTimes = []; advances = []; started = TimeTools.nowSeconds(); previous = started;
+			134217728, 256, 65536, 1048576, null, 1, executor, config.stripBytes);
+		tickets = []; inputs = []; frameTimes = []; advances = []; started = TimeTools.nowSeconds(); previous = started;
 		for (i in 0...items.length) {
 			var image = images[i];
-			tickets.push(queue.enqueuePng(new FileAssetSource(items[i].source), options(), function(ticket) {
+			var input = new ProfileFileSource(items[i].source, settings.readDelaySeconds); inputs.push(input);
+			tickets.push(queue.enqueuePng(input, options(), function(ticket) {
 				ticket.texture.data.automaticBatching = false; image.texture = ticket.texture; image.width = image.height = 64;
 			}, function(error) errors.push(Std.string(error))));
 		}
 		registration = (TimeTools.nowSeconds() - started) * 1000;
-		for (ticket in tickets) if (ticket.backgroundDecode != order[trial]) throw "Requested CPU execution path was not selected.";
+		for (ticket in tickets) if (ticket.backgroundDecode != (config.workers > 0)) throw "Requested CPU execution path was not selected.";
 	}
 	function finishTrial():Void {
 		// Outside the recorded interval: final pixels vs the eager reference, then retire all leases.
@@ -113,10 +142,13 @@ class PngRowFrameProfile extends Sprite {
 		for (y in 0...viewHeight) for (x in 0...viewWidth) if (actual.getPixel32(x, y) != reference.getPixel32(x, y)) parity = false;
 		actual.dispose(); if (!parity) errors.push("Eager/row final pixels differ.");
 		if (queue.decoderAllocatedBytes != 0) errors.push("Completed load retains a decoder reservation.");
-		trials.push({background:order[trial], warmup:trial < 2, frames:advances.length,
+		var config = configurations[order[trial]], delayedReads = 0;
+		for (input in inputs) delayedReads += input.delayedReads;
+		trials.push({configuration:config.id, workers:config.workers, workerStripBytes:config.stripBytes,
+			background:config.workers > 0, warmup:trial < configurations.length, frames:advances.length,
 			loadMilliseconds:(loadedAt - started) * 1000, registrationMilliseconds:registration,
 			advanceMilliseconds:distribution(advances), frameIntervalMilliseconds:distribution(frameTimes),
-			peakDecoderBytes:queue.peakDecoderBytes, uploadBufferBytes:queue.peakStagingBytes, pixelParity:parity});
+			delayedReads:delayedReads, peakDecoderBytes:queue.peakDecoderBytes, uploadBufferBytes:queue.peakStagingBytes, pixelParity:parity});
 		for (image in images) { image.texture = placeholder; image.width = image.height = 64; }
 		queue.dispose(); queue = null; tickets = null;
 		trial++; phase = 0;
@@ -126,26 +158,55 @@ class PngRowFrameProfile extends Sprite {
 		removeEventListener(Event.ENTER_FRAME, tick);
 		result = {complete:true, success:errors.length == 0 && trial == order.length, errors:errors,
 			renderer:gl.contextRendererSummary, version:gl.contextVersionSummary, profile:gl.getGraphicsProfileSummary(),
-			items:items.length, warmupTrials:2, measuredTrials:6, liveFrames:liveFrames,
+			items:items.length, warmupTrials:configurations.length, measuredTrials:order.length - configurations.length, liveFrames:liveFrames,
 			cache:"Warm OS/process; SHA verification and eager reference before trials",
+			simulatedReadDelaySeconds:settings.readDelaySeconds,
 			clock:"Actual ENTER_FRAME wall intervals; no synthetic frame clock or frame-cap change",
 			gpuTiming:false, readbacksDuringMeasuredFrames:false, trials:trials,
-			limits:{workers:1, pendingTasks:8, decoderBytes:1048576, workerStripBytes:65536, uploadBytesPerStep:262144, decoderStartsPerStep:1}};
+			limits:{pendingTasks:8, decoderBytes:1048576, uploadBytesPerStep:262144, decoderStartsPerStep:1}};
 	}
 	static function distribution(values:Array<Float>):Dynamic {
 		var sorted = values.copy(); sorted.sort(function(a, b) return a < b ? -1 : a > b ? 1 : 0);
 		function percentile(p:Float):Float return sorted.length == 0 ? 0 : sorted[Std.int(Math.ceil(sorted.length * p)) - 1];
 		return {samples:sorted.length, median:percentile(.5), p95:percentile(.95), p99:percentile(.99), max:percentile(1)};
 	}
-	public function snapshot():Dynamic return result != null ? result : {complete:false, trial:trial, background:order[trial], phase:phase, liveFrames:liveFrames};
+	public function snapshot():Dynamic return result != null ? result : {complete:false, trial:trial,
+		configuration:configurations[order[trial]].id, phase:phase, liveFrames:liveFrames};
 	override public function dispose():Void {
 		removeEventListener(Event.ENTER_FRAME, tick);
 		if (queue != null) queue.dispose();
 		super.dispose(); for (resource in [placeholder, target]) if (resource != null) resource.dispose();
-		if (reference != null) reference.dispose(); if (executor != null) executor.shutdown();
+		if (reference != null) reference.dispose(); for (worker in executors) worker.shutdown();
 	}
 	#else
-	public function new(owner:GraphaxeRuntime) { super(); throw "Native PNG frame profile is unavailable."; }
+	public function new(owner:GraphaxeRuntime, ?settings:PngRowFrameProfileOptions) { super(); throw "Native PNG frame profile is unavailable."; }
 	public function snapshot():Dynamic return null;
 	#end
 }
+
+typedef PngRowFrameConfiguration = { var id:String; var workers:Int; var stripBytes:Int; }
+typedef PngRowFrameProfileOptions = {
+	?configurations:Array<PngRowFrameConfiguration>,
+	?samples:Int,
+	?datasetIds:Array<String>,
+	?readDelaySeconds:Float
+}
+
+#if ((cpp || neko) && !macro)
+/** Latency injection is test-only, at encoded payload reads, not a cold-storage claim. */
+private class ProfileFileSource implements IWorkerAssetByteSource {
+	public var length(get, never):Int;
+	public var streaming(get, never):Bool;
+	public var delayedReads(default, null):Int = 0;
+	var source:FileAssetSource;
+	var delay:Float;
+	function get_length():Int return source.length;
+	function get_streaming():Bool return true;
+	public function new(path:String, delay:Float) { source = new FileAssetSource(path); this.delay = delay; }
+	public function readAt(offset:Int, destination:haxe.io.Bytes, at:Int, count:Int):Void {
+		if (delay > 0 && offset >= 33 && count >= 256) { delayedReads++; Sys.sleep(delay); }
+		source.readAt(offset, destination, at, count);
+	}
+	public function close():Void source.close();
+}
+#end

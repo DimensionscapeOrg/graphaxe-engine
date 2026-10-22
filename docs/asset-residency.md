@@ -110,6 +110,9 @@ publication immediately but keeps its allowance until worker cleanup; the produc
 therefore temporarily include cancelled work no longer attached to an active array plan. The
 executor is caller-owned and must outlive its dependent queues/recipes. Default PNG loading is
 unchanged; see [native background validation](png-background-validation-2026-10-17.md).
+The [worker tuning follow-up](png-worker-tuning-2026-10-18.md) documents explicit strip/concurrency
+choices and controlled read-latency tests. First-strip decode now overlaps owner allocation; it
+does not change the shared limits or automatically enable worker execution in the engine.
 The GL adapter shares one lazy 64 KiB reload strip
 across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
 count as a retained managed/source payload. Metadata/provider overhead and the original stream's
