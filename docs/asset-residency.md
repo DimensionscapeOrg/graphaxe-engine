@@ -125,8 +125,10 @@ native-state estimates as measured heap allocations.
 The producer revokes the recipe on release or generation loss; placements decline immediately
 and retained scene commands are invalidated. Only the original stream/queue owns its source
 texture and context recovery. Reload inputs must remain immutable during the recipe's lifetime;
-same-layout on-disk replacement is not an asset reload protocol. No compressed GPU copy, readback
-or decompression is used. GPU-only sources without a valid recipe and formats/devices without
+same-layout on-disk replacement is not an asset reload protocol. Compatible resident compressed
+originals can now use the optional native GL image-copy path described in
+[compressed copy validation](compressed-texture-copy-2026-10-20.md); all other sources retain
+bounded reloads. Neither path uses production readback or decompression. GPU-only sources without a valid recipe and formats/devices without
 immutable compressed array storage remain original; there is no CPU-atlas fallback. Existing mixed raw/array
 transition limitations still apply: no observed sampler-capacity evidence means no default
 promotion, even when the scene has many separate draws.

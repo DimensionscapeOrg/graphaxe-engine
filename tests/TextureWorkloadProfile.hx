@@ -99,6 +99,7 @@ class TextureWorkloadProfile {
 		function draw():Int return painter.renderToTarget(root,gl,target.renderTarget,width,height,matrix,1,0x193547,1,true).drawCalls;
 		try {
 			gl.prepareTextureUploads();draw();var baselineGpu=gl.getVideoMemoryBytes(),uploadCalls=gl.getTextureUploadCount();
+			var copiesBefore=gl.getTextureCopyCount(),copiedBytesBefore=gl.getTextureCopiedBytes();
 			var start=TimeTools.nowSeconds();
 			for(i in 0...items.length) {
 				var item=items[i],path:String=mode=="png" ? item.source : StringTools.startsWith(mode,"rgba") ? item.rgba : item.bc7;
@@ -152,6 +153,7 @@ class TextureWorkloadProfile {
 				originalGpuBytes:originalGpu,peakTrackedGpuBytes:peakGpu,retainedSourceCPUBytes:retainedCpu,managedCpuBytes:memory.managedCpuBytes,
 				peakManagedReservationBytes:peakManaged,managedGpuBytes:memory.managedGpuBytes,promotionUploadBytes:totalPromotion,maxPromotionStepBytes:maxUpload,
 				originalUploadPeakScratchBytes:queue.peakStagingBytes,contextReloadScratchBytes:gl.getTextureMemoryStats().stagingCpuBytes,
+				promotionCopyCalls:gl.getTextureCopyCount()-copiesBefore,promotionCopiedBytes:gl.getTextureCopiedBytes()-copiedBytesBefore,
 				decoderScratchBytes:null,maxSampledHeapDelta:Math.max(0,heapMax-heapBase),
 				boundedReadBytes:provider.readBytes,boundedReadCalls:provider.readCalls,largestReadBytes:provider.largestReadBytes,
 				drawShaderCompiles:drawShaderCompiles,deadlineExceededPasses:stats.deadlineExceededPasses,maxAllocationCPU:stats.maxAllocationMilliseconds,

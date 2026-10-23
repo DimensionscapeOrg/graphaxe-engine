@@ -18,6 +18,14 @@ import support.Ktx2Fixture;
 @:access(gx._internal.lime.rendering.GLRenderContext)
 @:access(gxe.assets._internal.ResidencyCoordinator)
 class StreamedTextureResidencyGpuOracle {
+	public static function runCopies(runtime:GraphaxeRuntime):Dynamic {
+		var cases:Array<Dynamic>=[],errors:Array<String>=[],checks=0;
+		for(kind in ["bc7-linear","bc7-srgb"]) {
+			var result=runCase(runtime,kind,false,true);cases.push(result);checks+=result.assertions;
+			for(error in (cast result.errors:Array<String>))errors.push(error);
+		}
+		return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
+	}
 	public static function run(runtime:GraphaxeRuntime):Dynamic {
 		var cases:Array<Dynamic>=[],errors:Array<String>=[],checks=0;
 		for(kind in ["png-rgba","png-rgb","rgba-straight","rgba-pma","bc7-linear","bc7-srgb"]) {
@@ -34,9 +42,12 @@ class StreamedTextureResidencyGpuOracle {
 		}
 		return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
 	}
-	static function runCase(runtime:GraphaxeRuntime,kind:String,background:Bool=false):Dynamic {
+	static function runCase(runtime:GraphaxeRuntime,kind:String,background:Bool=false,copies:Bool=false):Dynamic {
 		var png=StringTools.startsWith(kind,"png"),raw=png || StringTools.startsWith(kind,"rgba"),srgb=kind=="bc7-srgb",pma=kind=="rgba-pma",layerBytes=raw ? 16384 : 4096;
 		var gl:gx._internal.lime.rendering.GLRenderContext=cast runtime.context;
+		var previousCopies=gl.compressedTextureCopiesEnabled;gl.compressedTextureCopiesEnabled=copies;
+		var copiesBefore=gl.getTextureCopyCount(),bytesBefore=gl.getTextureCopiedBytes();
+		var stagingBefore=gl.getTextureMemoryStats().stagingCpuBytes;
 		gl.getMaxBatchTextureSlots();var count=gl.getMaxBatchTextureSlots()+4,height=Std.int(Math.ceil(count/8))*16;
 		var checks=0,errors:Array<String>=[],before=0,after=0,largestStep=0,now=0.0;
 		function check(value:Bool,label:String):Void {checks++;if(!value)throw label;}
@@ -123,7 +134,11 @@ class StreamedTextureResidencyGpuOracle {
 			for(i in 0...(background ? 12000 : 2000)){step();after=draw();compare();if(manager.stats.promoted==count)break;}
 			check(before==2 && after==1 && manager.stats.promoted==count,"GPU-only streams batch from two submissions to one");
 			check(manager.stats.residentBytes==count*layerBytes && queue.residentBytes==count*layerBytes,"original and managed GPU allocations remain separately accounted");
-			check(gl.getTextureMemoryStats().stagingCpuBytes==65536,"one renderer-owned bounded reload strip");
+			if(copies) {
+				check(gl.supportsCompressedTextureCopy(),"native copy capability available");
+				check(gl.getTextureCopyCount()>copiesBefore && gl.getTextureCopiedBytes()-bytesBefore==count*layerBytes,"resident compressed sources copy exactly once within the shared quota");
+				check(gl.getTextureMemoryStats().stagingCpuBytes==stagingBefore,"GPU copies allocate no CPU reload strip");
+			} else check(gl.getTextureMemoryStats().stagingCpuBytes==65536,"one renderer-owned bounded reload strip");
 			if(png)check(peakReloadDecoderBytes>0 && peakReloadDecoderBytes<=queue.maxDecoderBytes,"one active row decoder and optional mailbox, independent of array layer count");
 			var memory=manager.inspectMemory(gl);check(memory.sourceCpuBytes==0 && memory.managedCpuBytes==0,"no hidden complete source or replica pixel/block buffers");
 			var oldData=sources[0].data,oldRecipe=oldData.rowSource;
@@ -163,7 +178,9 @@ class StreamedTextureResidencyGpuOracle {
 		for(path in paths)if(sys.FileSystem.exists(path))sys.FileSystem.deleteFile(path);
 		#end
 		runtime.invalidateRenderStateCache();
+		gl.compressedTextureCopiesEnabled=previousCopies;
 		return {success:errors.length==0,assertions:checks,errors:errors,kind:kind,background:background,beforeDraws:before,afterDraws:after,
+			gpuCopies:gl.getTextureCopyCount()-copiesBefore,gpuCopiedBytes:gl.getTextureCopiedBytes()-bytesBefore,
 			largestUploadStep:largestStep,peakReloadDecoderBytes:peakReloadDecoderBytes,
 			peakInitialDecoderBytes:peakInitialDecoderBytes,maxDecoderStarts:maxDecoderStarts,decoderLimit:queue.maxDecoderBytes};
 	}
