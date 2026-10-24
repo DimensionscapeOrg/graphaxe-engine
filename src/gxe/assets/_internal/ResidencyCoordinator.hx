@@ -722,9 +722,10 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return result;
 	}
 	private function recordUpload(step:gx.textures.TextureArrayPreparationStep,milliseconds:Float,requestedBytes:Int):Void {
-		if(step.uploadedBytes>0 || step.allocatedBytes>0)workSerial++;
+		if(step.uploadedBytes>0 || step.allocatedBytes>0 || step.allocationPending)workSerial++;
 		stats.uploadCalls++;
-		if(step.allocatedBytes>0) {
+		if(step.allocatedBytes>0 || step.allocationPending) {
+			if(step.allocationPending)stats.allocationYields++;
 			stats.lastAllocationMilliseconds+=milliseconds;stats.maxAllocationMilliseconds=Math.max(stats.maxAllocationMilliseconds,milliseconds);
 		} else {
 			stats.lastUploadMilliseconds+=milliseconds;stats.maxUploadCallMilliseconds=Math.max(stats.maxUploadCallMilliseconds,milliseconds);

@@ -28,6 +28,12 @@ class AssetBudgetSmoke {
 		manager.close();for(source in sources){if(source.data.arrayFamily!=null)source.data.arrayFamily.dispose();source.dispose();}
 	}
 	static function main():Void {
+		var accounting=new ResidencyCoordinator(options());
+		accounting.recordUpload(new TextureArrayPreparationStep(false,0,0,0,true),1.5,262144);
+		check(accounting.stats.lastAllocationMilliseconds==1.5 && accounting.stats.lastUploadMilliseconds==0,"Name-only work is allocation cost, not row throughput");
+		check(accounting.stats.allocationYields==1 && accounting.stats.residentBytes==0 && accounting.stats.lastPreparedUploadBytes==0,"Allocation yield does not invent storage or transfer bytes");
+		check(accounting.stats.uploadCostSamples==0 && accounting.stats.estimatedUploadMillisecondsPerKiB==0,"Name creation cannot poison transfer feedback");
+		accounting.close();
 		var budget=new ResidencyUploadBudget(),first={},second={};budget.bind(first);
 		check(budget.quote(262144,.1,1024,true)==262144,"Cold throughput does not invent a speed estimate");
 		check(!budget.record(262144,10,16777216) && budget.millisecondsPerByte==0,"Allocation latency is excluded from throughput");

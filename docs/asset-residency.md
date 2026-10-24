@@ -29,6 +29,14 @@ ceilings and atomic publication. Paced maintenance additionally applies CPU-copy
 upload and cooperative CPU budgets, measured main-frame headroom and staged upload
 feedback. Work rotates among independent members/phases to avoid starvation.
 
+The GL adapter can retain an unpublished texture name when name/setup work exhausts a preparation
+deadline before storage allocation. The reservation stays pending; no native storage or transfer
+bytes are acknowledged until they actually exist. `stats.allocationYields` counts these allocation
+continuations. Their CPU cost belongs to allocation timing, not row-upload throughput feedback.
+Existing cancellation, memory ceilings, recovery and complete-generation publication still apply.
+See the [allocation validation](texture-allocation-validation-2026-10-28.md) for phase measurements and
+the limits of cooperative deadlines.
+
 Array-queue and mixed-tree admission rotate first opportunities in two-pass pairs,
 so both alpha pools get a turn before another lane consumes the slice. Tree pools
 query confirmed benefit in one read-only batch, validating each shared ordered

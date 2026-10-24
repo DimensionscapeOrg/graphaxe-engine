@@ -50,6 +50,8 @@ class AssetResidencyStats {
 	public var publicationMilliseconds:Float=0;
 	public var maxPackingStepMilliseconds:Float=0;
 	public var maxAllocationMilliseconds:Float=0;
+	/** Name/setup work yielded before verified storage; includes no uploaded or allocated bytes. */
+	public var allocationYields:Int=0;
 	public var maxUploadCallMilliseconds:Float=0;
 	public var pendingTreePreparationBytes:Int=0;
 	public var preparationCapabilitySkips:Int=0;

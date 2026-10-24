@@ -119,6 +119,7 @@ class CompressedTextureFrameProfile extends Sprite {
 			require(stats.preparationFailures==0 && stats.shaderWarmupFailures==0,"Preparation failed.");
 			records.push({frame:records.length,elapsed:(now-measuringAt)*1000,interval:interval,maintenance:stats.maintenanceMilliseconds,
 				allocation:stats.lastAllocationMilliseconds,adapter:stats.lastUploadMilliseconds,packing:stats.packingMilliseconds,
+				allocationYields:stats.allocationYields,
 				publication:stats.publicationMilliseconds,discovery:stats.discoveryMilliseconds,history:stats.historyMilliseconds,
 				cleanup:stats.cleanupMilliseconds,admission:stats.admissionMilliseconds,preparation:stats.preparationMilliseconds,
 				migration:stats.migrationMilliseconds,uploaded:stats.lastPreparedUploadBytes,promoted:placed(),
@@ -177,7 +178,7 @@ class CompressedTextureFrameProfile extends Sprite {
 		trials.push({copies:order[trial],warmup:trial<2,lifecycle:false,frames:records.length,registrationMilliseconds:registration,initialLoadMilliseconds:initialLoad,
 			settledMilliseconds:(settledAt-measuringAt)*1000,frameIntervals:distribution(intervals),maintenance:distribution([for(row in records)(row.maintenance:Float)]),
 			promotionOpens:provider.opens-opensBefore,promotionReadBytes:provider.readBytes-readBefore,copiedBytes:copied,copyCalls:gl.getTextureCopyCount()-copiesBefore,
-			beforeDraws:beforeDraws,afterDraws:after,pixelParity:true,boundaries:records});
+			beforeDraws:beforeDraws,afterDraws:after,pixelParity:true,boundaries:records,allocationYields:residency.stats.allocationYields});
 		retire();trial++;phase="begin";
 	}
 	function retire():Void {
