@@ -196,7 +196,7 @@ class TextureWorkloadProfile {
 }
 
 /** Opt-in attribution only. Disabled during ordinary benchmark measurements. */
-private class ProfileRowTimings {
+class ProfileRowTimings {
 	public var open=0.0;
 	public var ready=0.0;
 	public var read=0.0;
@@ -204,7 +204,7 @@ private class ProfileRowTimings {
 	public function new(){}
 	public function reset():Void {open=ready=read=close=0;}
 }
-private class ProfileRowSource implements gx.textures.ITextureRowSource {
+class ProfileRowSource implements gx.textures.ITextureRowSource {
 	var source:gx.textures.ITextureRowSource;
 	var timings:ProfileRowTimings;
 	public var spec(get,never):gx.rendering.TextureUploadSpec;
@@ -231,7 +231,7 @@ private class ProfileRowReader implements gx.textures.ITextureRowReader {
 }
 
 /** Instrumented native source provider; never loads a full file to service a row read. */
-private class ProfileFileBackend implements IAssetBackend implements IAssetByteSourceBackend {
+class ProfileFileBackend implements IAssetBackend implements IAssetByteSourceBackend {
 	public var readBytes:Float=0;
 	public var readCalls=0;
 	public var largestReadBytes=0;

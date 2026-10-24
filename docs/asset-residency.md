@@ -144,6 +144,11 @@ and `supportsTextureArraySource` query replace the earlier compressed-only names
 compressed adapters need to implement this generalized metadata-only query. Unknown/unreloadable
 GPU sources still remain on their original backing.
 
+The [real-frame compressed comparison](compressed-texture-live-validation-2026-10-24.md) exercises
+normal engine hooks, alternating copy/reload bursts, partial cancellation and logical context
+recovery. Copies avoid promotion-time reopens, but allocation/driver and non-residency frame
+outliers remain. Loading defaults and budget guards are unchanged.
+
 Native desktop Lime must include the corrected `compressedTexImage3D` and
 `compressedTexSubImage3D` bindings. Older bindings incorrectly compiled those calls only for
 GLES 3, silently doing nothing on desktop GL. Rebuild/deploy Lime after that source fix; merely
