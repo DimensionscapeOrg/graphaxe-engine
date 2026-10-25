@@ -105,6 +105,17 @@ owner path even with workers disabled. Cold spikes are therefore not established
 as worker-specific, and no claim is made that this default fixes them. The default
 provides automatic bounded loading/ownership, not a proven frame-time speedup.
 
+The later [cold-start investigation](native-loading-startup-review-2026-11-02.md)
+localized a reproduced 300-372 ms gap to a driver wait in `GL.getError`. Collector
+worker stacks and a controlled startup comparison identify an application/runtime
+initialization interaction: the isolated runner omitted the normal demo's existing
+native preparation. Reusing that application-owned step removed the comparable gap
+in the tested owner/worker repeats. The runner now matches normal application startup.
+This does not make driver calls preemptible or remove first-use shader costs. The
+earlier measurements above remain historical data, not post-correction benchmarks.
+The default remains bounded owner decoding for its lower reservation/completion costs;
+background execution is not re-enabled on the strength of a small startup sample.
+
 `TextureLoadingGpuOracle` separately covers inherited defaults, real files through
 the runtime manager, independent streams, busy decoder memory, recovery, cancellation,
 explicit stream opt-out, optimizer opt-out and pixel parity. `TextureLoadingSmoke`

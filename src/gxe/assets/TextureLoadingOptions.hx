@@ -8,7 +8,8 @@ class TextureLoadingOptions
 	/** Native RGB8/RGBA8 row loading for streams without explicit options. */
 	public var pngRowUploads:Bool = true;
 	/** Opt-in one native CPU worker shared by the runtime queue and reload recipes.
-	 * Warm intervals improve, but cold worker/driver outliers are not yet resolved.
+	 * Trades additional staging/handoffs for owner responsiveness; native startup
+	 * preparation remains the application's responsibility.
 	 */
 	public var backgroundPngDecode:Bool = false;
 	/** Extra bounded worker mailbox, charged to the queue's shared decoder allowance. */
