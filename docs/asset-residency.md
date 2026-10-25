@@ -264,6 +264,9 @@ discovery and repeated calls after readiness do not compile again.
 Warmup and disposal reject active rendering scopes. Compilation/linking remains an
 indivisible driver operation, so one variant can exceed a frame budget. Unwarmed
 variants still compile on demand.
+Lazy drawing creates only the shader variant actually selected by that draw. Empty
+views create no model programs, and GPU-only scenes do not create CPU staging GPU
+buffers. A first instanced or array draw no longer compiles unused base shaders.
 Readiness means cached linked programs; drivers may defer additional work until the
 first actual draw, so it does not guarantee hitch-free first use.
 
@@ -293,10 +296,27 @@ ordinary/array sampling and (GPU only) instancing. Readiness reads existing meta
 without compiling, uploading, allocating geometry or querying native driver state.
 `prepareModelShader(runtime,variant)` prepares one exact variant through the normal
 renderer cache at an owning-runtime safe boundary. It activates that window and
-rejects all active render scopes. It requires a renderer already associated with
-that runtime; the existing `warmup()` API can initialize a new renderer. Explicit
+rejects all active render scopes. A fresh renderer can adopt the supplied runtime
+without first calling the broader `warmup()` API. An already-associated renderer
+cannot transfer to another runtime through this exact-preparation method. Explicit
 preparation remains available with automatic warmup disabled; opt-out does not
 delete programs or invalidate linked-cache readiness.
+
+For example, when the loading scene knows it will reveal adjacent, instance-compatible
+GPU meshes with ordinary textures:
+
+```haxe
+var renderer = new gxe.rendering.Basic3DRenderer();
+// At a loading boundary, outside rendering. Check false for unsupported features.
+var ready = renderer.prepareModelShader(runtime,
+    new gxe.rendering.ModelShaderVariant(true, false, true));
+```
+
+Declare other CPU/GPU, array and non-instanced requirements only when the scene needs
+them, or use `warmup()` for explicit all-enabled-variant coverage. Exact preparation
+creates no geometry buffers and uploads no textures. Readiness remains generation-
+scoped; it does not prepare geometry or certify deferred driver work. This is the
+existing loading API, not a separate queue or an eager default for GX.
 
 The optional `IModelShaderUsageObserver` records actual source use by CPU/billboard,
 ordinary GPU and compatible opaque GPU-candidate paths. This is not evidence of draw

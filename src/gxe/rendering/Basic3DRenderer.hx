@@ -228,11 +228,17 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if((variant.array && !allowsModelTextureArrays()) || (variant.instanced && !allowsModelInstancing()))return false;
 		return (variant.gpu ? gpuVariants : cpuVariants)[(variant.array ? 1 : 0)+(variant.instanced ? 2 : 0)]!=null;
 	}
+	/** Prepare one exact variant before first draw, or after generation loss. A fresh
+	 * renderer adopts this runtime; a renderer owned by another runtime is not transferred.
+	 * Creates no geometry buffers and remains available with automatic warmup disabled.
+	 */
 	public function prepareModelShader(runtime:gx.runtime.GraphaxeRuntime,variant:ModelShaderVariant):Bool {
 		if(variant==null || runtime==null)throw new gx.errors.ArgumentError("Model shader preparation needs a runtime and variant.");
 		if(runtime.isRenderScopeActive() || (gx.runtime.GraphaxeRuntime.current!=null && gx.runtime.GraphaxeRuntime.current.isRenderScopeActive()))
 			throw new gx.errors.StateError("Prepare model shaders outside all rendering scopes.");
-		if(disposed || resourceRuntime!=runtime || (runtime.getGPUBackend()!=GPUBackend.OPENGL && runtime.getGPUBackend()!=GPUBackend.WEBGL))return false;
+		if(disposed || (resourceRuntime!=null && resourceRuntime!=runtime)
+			|| (@:privateAccess runtime.disposed) || runtime.faulted
+			|| (runtime.getGPUBackend()!=GPUBackend.OPENGL && runtime.getGPUBackend()!=GPUBackend.WEBGL))return false;
 		if(runtime.window!=null)runtime.window.activate();adoptRuntime(runtime);
 		if((variant.array && !allowsModelTextureArrays()) || (variant.instanced && !allowsModelInstancing()))return false;
 		selectShader(variant.gpu,variant.array,variant.instanced);return true;
@@ -372,8 +378,6 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		geometryResidency.beginSubmission(gx.utils.TimeTools.nowSeconds());
 		gxe.assets._internal.ResidencyCoordinator.observeGeometry(context.runtime,this);
 
-		ensureResources();
-		ensureGpuResources();
 		opaqueItems.resize(0);
 		transparentItems.resize(0);
 		directionalLights.resize(0);
@@ -727,6 +731,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 
 		automaticShaderMask|=1<<(textured && binding.arrayLayer>=0 ? 1 : 0);
 		cpuShader=selectShader(false,textured && binding.arrayLayer>=0);
+		ensureCpuBuffers();
 		GL.useProgram(cpuShader.program);
 		GL.bindBuffer(GL.ARRAY_BUFFER, vertexBuffer);
 		uploadBuffer(GL.ARRAY_BUFFER, vertexUpload, GL.DYNAMIC_DRAW);
@@ -952,7 +957,6 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 
 	private function prepareDrawState():Void
 	{
-		GL.useProgram(cpuShader.program);
 		GL.disable(GL.CULL_FACE);
 		GL.enable(GL.DEPTH_TEST);
 		GL.depthFunc(GL.LEQUAL);
@@ -961,13 +965,10 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		GL.blendFunc(GL.ONE, GL.ONE_MINUS_SRC_ALPHA);
 	}
 
-	private function ensureResources():Void {
-		cpuShader=selectShader(false,false);
+	private function ensureCpuBuffers():Void {
 		if(vertexBuffer==null)vertexBuffer=GL.createBuffer();
 		if(indexBuffer==null)indexBuffer=GL.createBuffer();
 	}
-
-	private function ensureGpuResources():Void gpuShader=selectShader(true,false);
 
 	private function selectShader(gpu:Bool,array:Bool,instanced:Bool=false):Basic3DShader {
 		var variants=gpu ? gpuVariants : cpuVariants,index=(array ? 1 : 0)+(instanced ? 2 : 0);

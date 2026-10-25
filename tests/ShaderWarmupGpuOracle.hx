@@ -30,11 +30,11 @@ class ShaderWarmupGpuOracle {
 			check(runtime.supportsTextureArrays(),"Fixture supports array variants");
 			renderer.textureArraysEnabled=false;renderer.modelBatchingEnabled=false;draw();
 			check(fixture.stats.maintenancePasses==0,"Explicit capture does not run automatic maintenance");
-			check(renderer.shaderCompilationCount==2 && fixture.shaderWarmup.length==1,"A draw registers only with the existing runtime coordinator");
+			check(renderer.shaderCompilationCount==1 && fixture.shaderWarmup.length==1,"A CPU draw prepares only its used variant and registers with the existing coordinator");
 			advance();check(fixture.stats.shaderWarmupCompilations==0,"Ready renderer performs no automatic compilation");
 			renderer.textureArraysEnabled=true;renderer.modelBatchingEnabled=true;
-			advance();check(renderer.shaderCompilationCount==2,"Enabling unused features does not compile unrelated variants automatically");
-			for(_ in 0...4) {
+			advance();check(renderer.shaderCompilationCount==1,"Enabling unused features does not compile unrelated variants automatically");
+			for(_ in 0...5) {
 				var before=renderer.shaderCompilationCount;renderer.warmup(runtime,1);
 				check(renderer.shaderCompilationCount-before==1,"Explicit all-variant loading still prepares at most one program per call");
 			}
@@ -53,14 +53,14 @@ class ShaderWarmupGpuOracle {
 			var requested=new gxe.assets._internal.ModelShaderWarmup([{renderer:cold,mask:2}],runtime.context,runtime.getTextureGenerationContext().getTextureGeneration());
 			fixture.shaderWarmup.observe(requested,TimeTools.nowSeconds(),0,options.maxShaderWarmupTasks,true);
 			fixture.renderStarting(10,1000);advance();
-			check(cold.shaderCompilationCount==2 && fixture.stats.lastCpuBudgetMilliseconds==0,"Known busy capped frame cannot run opportunistic compilation");
+			check(cold.shaderCompilationCount==1 && fixture.stats.lastCpuBudgetMilliseconds==0,"Known busy capped frame cannot run opportunistic compilation");
 			options.promotionMode=gxe.assets.AssetPromotionMode.Immediate;fixture.renderStarting(10,1000);advance();
-			check(cold.shaderCompilationCount==2,"Immediate texture mode still honors shader headroom");
+			check(cold.shaderCompilationCount==1,"Immediate texture mode still honors shader headroom");
 			options.frameHeadroomBudget=false;fixture.memoryPressureBytes=0;advance();
-			check(cold.shaderCompilationCount==2,"Memory pressure suppresses shader warmup");
-			fixture.memoryPressureBytes=null;advance();check(cold.shaderCompilationCount==2,"Post-pressure cooldown also applies to shader work");
+			check(cold.shaderCompilationCount==1,"Memory pressure suppresses shader warmup");
+			fixture.memoryPressureBytes=null;advance();check(cold.shaderCompilationCount==1,"Post-pressure cooldown also applies to shader work");
 			fixture.advance(TimeTools.nowSeconds()+options.preparationRetrySeconds+.01,runtime.supportsTextureArrays(),runtime.context.getMaxTextureSize());
-			check(cold.shaderCompilationCount==3,"A later eligible boundary resumes only one variant");
+			check(cold.shaderCompilationCount==2,"A later eligible boundary resumes only one variant");
 			cold.dispose();advance();check(fixture.shaderWarmup.length==0,"Second renderer disposal retires outstanding non-owning dependencies");requested.dispose();
 			check(lime.graphics.opengl.GL.getError()==lime.graphics.opengl.GL.NO_ERROR,"Warmup and rendering leave no GL error");
 		} catch(error:Dynamic)errors.push(Std.string(error));

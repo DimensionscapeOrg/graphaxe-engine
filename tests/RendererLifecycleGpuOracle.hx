@@ -72,7 +72,7 @@ class RendererLifecycleGpuOracle {
 			check(lost.result.gpuBuffers==0 && lost.result.gpuBufferBytes==0 && lost.result.programs==0,"Inspector excludes stale native generations before the next draw");
 			check(lost.result.sourceCpuBytes==208 && lost.result.stagingCpuBytes>0,"Generation loss does not pretend retained CPU arrays vanished");
 			next=draw();samePixels(next);next.dispose();
-			check(renderer.shaderCompilationCount==9 && renderer.counters.uploadBytes==780,"Reset recompiles active variants and uploads fresh geometry despite unchanged revisions");
+			check(renderer.shaderCompilationCount==7 && renderer.counters.uploadBytes==780,"Reset recompiles only the active instanced variant and uploads fresh geometry despite unchanged revisions");
 			for(index in 0...6)if(renderer.warmup(runtime))break;
 			check(renderer.shaderCompilationCount==12 && renderer.warmup(runtime),"Remaining variants can warm after reset");
 			runtime.painter.textureUsageObserver=observer;
