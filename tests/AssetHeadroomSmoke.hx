@@ -3,6 +3,8 @@ package;
 import gx.textures.Texture;
 import gx.textures.TextureArrayFamily;
 import gx.textures.TextureArrayPreparationStep;
+import gx.runtime.GraphaxeRuntime;
+import gx.rendering.Painter;
 import gxe.assets.AssetResidencyOptions;
 import gxe.assets._internal.ResidencyCoordinator;
 import gxe.assets._internal.ResidencyFrameBudget;
@@ -78,6 +80,38 @@ class AssetHeadroomSmoke {
 		check(manager.stats.residentBytes==0 && manager.stats.pressureEvictions==1,"Urgent bounded retirement still progresses when setup exhausts a tiny CPU budget");
 		manager.maintenanceSpent=4;manager.renderCompleted(10,true);
 		check(manager.frameBudget.renderMilliseconds==6,"Residency work is not fed back as ordinary rendering cost");
+		manager.runtime=null;manager.close();for(source in sources)source.dispose();
+		// Busy main frames must preserve queued and already-admitted work. Once real
+		// CPU opportunity returns, the same records resume without a new observation identity.
+		opts=options();opts.promotionMode=Paced;opts.shaderWarmupEnabled=false;
+		manager=new ResidencyCoordinator(opts);var resumeContext=new ResidencyPreparationFixture();
+		sources=[Texture.fromColor(8,8,1),Texture.fromColor(8,8,2)];
+		manager.advance(0,true,4096,resumeContext,resumeContext,resumeContext);
+		for(source in sources)manager.observeTexture(source);
+		manager.runtime=Type.createEmptyInstance(GraphaxeRuntime);manager.runtime.painter=new Painter();
+		for(frame in 1...33) {
+			manager.renderStarting(50,120);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
+			manager.advance(frame*.01,true,4096,resumeContext,resumeContext,resumeContext);
+			for(source in sources)manager.observeTexture(source);
+		}
+		check(manager.stats.headroomDeferrals==32 && resumeContext.calls==0,"Saturated main frames never start discretionary uploads");
+		check(manager.records.length==2 && manager.stats.residentBytes==0,"Observed records survive prolonged lack of opportunity");
+		manager.renderStarting(0,60);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
+		manager.advance(.33,true,4096,resumeContext,resumeContext,resumeContext);
+		check(manager.stats.pendingPreparationBytes==512 && manager.stats.promoted==0,"Returning opportunity admits the original records without early publication");
+		var calls=resumeContext.calls;
+		for(frame in 34...66) {
+			manager.renderStarting(50,120);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
+			manager.advance(frame*.01,true,4096,resumeContext,resumeContext,resumeContext);
+			for(source in sources)manager.observeTexture(source);
+		}
+		check(manager.stats.pendingPreparationBytes==512 && resumeContext.calls==calls,"Admitted generation stays reserved and unpublished while headroom is absent");
+		for(frame in 66...74) {
+			manager.renderStarting(0,60);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
+			manager.advance(frame*.01,true,4096,resumeContext,resumeContext,resumeContext);
+			for(source in sources)manager.observeTexture(source);
+		}
+		check(manager.stats.promoted==2 && manager.stats.pendingPreparationBytes==0,"Pending generation resumes and publishes once opportunity returns");
 		manager.runtime=null;manager.close();for(source in sources)source.dispose();
 		var invalid=[-1.0,Math.NaN,Math.POSITIVE_INFINITY];
 		for(value in invalid){opts=options();opts.frameReserveMilliseconds=value;var threw=false;try opts.validate()catch(_:Dynamic)threw=true;check(threw,"Invalid frame reserve rejected");}

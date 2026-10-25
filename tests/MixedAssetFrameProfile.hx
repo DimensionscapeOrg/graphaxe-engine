@@ -210,6 +210,7 @@ class MixedAssetFrameProfile extends Sprite {
 			#end
 			var stats=assets.stats,samples=records.get(phase);
 			if(samples!=null) {
+				samples.residency.record(stats);
 				samples.intervals.push(interval);samples.maintenance.push(stats.maintenanceMilliseconds);
 				samples.updateCpu.push(work.update);samples.renderCpu.push(work.render);samples.renderWall.push(work.wall);
 				samples.draws.push(owner.getDrawCallCount());var s=stats3D.stats;
@@ -232,7 +233,7 @@ class MixedAssetFrameProfile extends Sprite {
 			if(phase=="recovery" && placed()>0)recovered=true;
 			if(phase=="reload" && placed()==36)reloaded=true;
 			if(phase=="drain" && stats.residentBytes==0 && stats.pendingPreparationBytes==0 && stats.pendingTreePreparationBytes==0 && stats.pendingMigrationBytes==0)drained=true;
-			var next=phaseAt(t);if(next!=phase){transition(next,t);records.set(phase,new MixedPhaseSamples());return;}
+			var next=phaseAt(t);if(next!=phase){transition(next,t);records.set(phase,new MixedPhaseSamples(assets.stats));return;}
 			if(queue!=null){queue.advance();require(queue.lastUploadedBytes<=262144,"Original queue quota exceeded.");}
 			if(!cleaned) {
 				if(phase=="churn" && mutations>0)for(i in 40...48)require(skins[i].texture.data.placement==null,"Short-lived skin inherited promotion age.");
@@ -318,6 +319,7 @@ class MixedAssetFrameProfile extends Sprite {
 }
 
 private class MixedPhaseSamples {
+	public var residency:MixedResidencySamples;
 	public var intervals:Array<Float>=[];
 	public var maintenance:Array<Float>=[];
 	public var draws:Array<Float>=[];
@@ -326,8 +328,8 @@ private class MixedPhaseSamples {
 	public var updateCpu:Array<Float>=[];
 	public var renderCpu:Array<Float>=[];
 	public var renderWall:Array<Float>=[];
-	public function new(){}
-	public function summary(id:String):Dynamic return {phase:id,interval:distribution(intervals),maintenance:distribution(maintenance),draws2D:distribution(draws),draws3D:distribution(modelDraws),modelCpu:distribution(modelCpu),updateCpu:distribution(updateCpu),renderCpu:distribution(renderCpu),renderWall:distribution(renderWall)};
+	public function new(stats:gxe.assets.AssetResidencyStats){residency=new MixedResidencySamples(stats);}
+	public function summary(id:String):Dynamic return {phase:id,interval:distribution(intervals),maintenance:distribution(maintenance),draws2D:distribution(draws),draws3D:distribution(modelDraws),modelCpu:distribution(modelCpu),updateCpu:distribution(updateCpu),renderCpu:distribution(renderCpu),renderWall:distribution(renderWall),residency:residency.summary()};
 	static function distribution(values:Array<Float>):Dynamic {
 		var sorted=values.copy();sorted.sort(Reflect.compare);var total=0.;for(value in sorted)total+=value;
 		function p(f:Float):Float return sorted.length==0 ? 0 : sorted[Std.int(Math.ceil(sorted.length*f))-1];
