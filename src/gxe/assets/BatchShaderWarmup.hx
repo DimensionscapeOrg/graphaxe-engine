@@ -5,7 +5,8 @@ import gx.rendering.IBatchShaderPreparationContext;
 import gx.runtime.GraphaxeRuntime;
 import haxe.ds.IntMap;
 
-/** Non-owning readiness ticket for exact standard 2D variants. No textures or draw work.
+/** Non-owning readiness ticket for standard 2D shader requirements. No textures or draw work.
+ * Backends can share compatible program capacities across requested sampler counts.
  * Request before revealing a scene; use prepare() at a controlled loading boundary
  * when driver compile time cannot fit the background budget. Dispose cancels the job,
  * never deletes context-owned programs. Unsupported variants keep ready=false.
@@ -71,7 +72,8 @@ class BatchShaderWarmup implements gxe.assets._internal.IShaderWarmupTask {
 	@:dox(hide)
 	public function warmShader(runtime:GraphaxeRuntime):Void {prepare(1);}
 	/** Explicit loading path: bypasses pacing, not capability or render-scope safety.
-	 * Returns newly prepared variants, not shader objects/bytes or driver work remaining.
+	 * Returns the number of previously cold requests prepared; compatible requests
+	 * already made ready by that work are skipped. Not driver work remaining.
 	 */
 	public function prepare(maxPrograms:Int=1):Int {
 		if(disposed)throw new gx.errors.StateError("Cannot prepare a disposed shader request.");

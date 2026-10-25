@@ -99,7 +99,7 @@ class PngRowFrameProfile extends Sprite {
 		var pixel = new BitmapData(1, 1, true, 0xFF193547); placeholder = Texture.fromBitmapData(pixel); pixel.dispose(); placeholder.data.automaticBatching = false;
 		for (image in images) { image.texture = placeholder; image.width = image.height = 64; }
 		for (texture in eager) texture.dispose();
-		for (config in configurations) if (config.workers > 0 && !executors.exists(config.workers))
+		for (config in configurations) if (config.runtimeOwned != true && config.workers > 0 && !executors.exists(config.workers))
 			executors.set(config.workers, new TextureWorkExecutor(config.workers, 8));
 		addEventListener(Event.ENTER_FRAME, tick);
 	}
@@ -111,7 +111,11 @@ class PngRowFrameProfile extends Sprite {
 			if (phase == 0) { begin(); phase = 1; return; }
 			if (phase == 2) { finishTrial(); return; }
 			var now = TimeTools.nowSeconds(); frameTimes.push((now - previous) * 1000); previous = now;
-			var start = TimeTools.nowSeconds(); queue.advance(); advances.push((TimeTools.nowSeconds() - start) * 1000);
+			var start = TimeTools.nowSeconds();
+			// The engine path must progress from GraphaxeRuntime.render(), not from
+			// this fixture advancing a second scheduler during ENTER_FRAME.
+			if (configurations[order[trial]].runtimeOwned != true) queue.advance();
+			advances.push((TimeTools.nowSeconds() - start) * 1000);
 			if (queue.lastUploadedBytes > 262144 || queue.decoderAllocatedBytes > 1048576 || queue.lastDecoderStarts > 1)
 				throw "Loading exceeded configured memory/upload/startup limits.";
 			var complete = true;
@@ -123,8 +127,10 @@ class PngRowFrameProfile extends Sprite {
 	function begin():Void {
 		var config = configurations[order[trial]];
 		executor = executors.get(config.workers);
-		queue = new TextureUploadQueue(function() return gl, gl.isFrameActive, null, 262144, 262144,
+		queue = config.runtimeOwned == true ? owner.textureUploads : new TextureUploadQueue(function() return gl, gl.isFrameActive, null, 262144, 262144,
 			134217728, 256, 65536, 1048576, null, 1, executor, config.stripBytes);
+		if (config.runtimeOwned == true && (queue.pendingBytes != 0 || queue.residentBytes != 0 || queue.decoderAllocatedBytes != 0))
+			throw "Runtime frame profile requires an otherwise idle upload queue.";
 		tickets = []; inputs = []; frameTimes = []; advances = []; started = TimeTools.nowSeconds(); previous = started;
 		for (i in 0...items.length) {
 			var image = images[i];
@@ -145,12 +151,12 @@ class PngRowFrameProfile extends Sprite {
 		var config = configurations[order[trial]], delayedReads = 0;
 		for (input in inputs) delayedReads += input.delayedReads;
 		trials.push({configuration:config.id, workers:config.workers, workerStripBytes:config.stripBytes,
-			background:config.workers > 0, warmup:trial < configurations.length, frames:advances.length,
+			background:config.workers > 0, runtimeOwned:config.runtimeOwned == true, warmup:trial < configurations.length, frames:advances.length,
 			loadMilliseconds:(loadedAt - started) * 1000, registrationMilliseconds:registration,
-			advanceMilliseconds:distribution(advances), frameIntervalMilliseconds:distribution(frameTimes),
+			advanceMilliseconds:config.runtimeOwned == true ? null : distribution(advances), frameIntervalMilliseconds:distribution(frameTimes),
 			delayedReads:delayedReads, peakDecoderBytes:queue.peakDecoderBytes, uploadBufferBytes:queue.peakStagingBytes, pixelParity:parity});
 		for (image in images) { image.texture = placeholder; image.width = image.height = 64; }
-		queue.dispose(); queue = null; tickets = null;
+		closeQueue();
 		trial++; phase = 0;
 		if (trial == order.length) finish();
 	}
@@ -172,9 +178,18 @@ class PngRowFrameProfile extends Sprite {
 	}
 	public function snapshot():Dynamic return result != null ? result : {complete:false, trial:trial,
 		configuration:configurations[order[trial]].id, phase:phase, liveFrames:liveFrames};
+	function closeQueue():Void {
+		if (queue == null) return;
+		if (configurations[order[trial]].runtimeOwned == true) {
+			// Retire only our own leases, never the runtime's service or its worker.
+			if (tickets != null) for (ticket in tickets) ticket.cancel();
+			queue.advance();
+		} else queue.dispose();
+		queue = null; tickets = null;
+	}
 	override public function dispose():Void {
 		removeEventListener(Event.ENTER_FRAME, tick);
-		if (queue != null) queue.dispose();
+		closeQueue();
 		super.dispose(); for (resource in [placeholder, target]) if (resource != null) resource.dispose();
 		if (reference != null) reference.dispose(); for (worker in executors) worker.shutdown();
 	}
@@ -184,7 +199,7 @@ class PngRowFrameProfile extends Sprite {
 	#end
 }
 
-typedef PngRowFrameConfiguration = { var id:String; var workers:Int; var stripBytes:Int; }
+typedef PngRowFrameConfiguration = { var id:String; var workers:Int; var stripBytes:Int; @:optional var runtimeOwned:Bool; }
 typedef PngRowFrameProfileOptions = {
 	?configurations:Array<PngRowFrameConfiguration>,
 	?samples:Int,

@@ -108,7 +108,10 @@ GPU-only raw sources with matching native dimensions/alpha share the same layout
 Native RGB8/RGBA8 PNG reloads use the same row transport and remain straight-alpha. Their readers
 reserve the original upload queue's `TextureDecoderBudget` before opening an input, yield without
 failure while it is busy, and release it after a layer or on cancellation. This is not another
-engine scheduling lane. PNG load selection remains opt-in; eager/default PNG policy is unchanged.
+engine scheduling lane. Standalone GX PNG rows remain opt-in. GXE supplies native
+row-loading defaults for runtime-attached streams constructed without explicit options;
+eager `AssetManager`/`Texture` loading remains unchanged. See
+[engine texture loading](engine-texture-loading.md) for scope, configuration and ownership.
 Initial PNG requests also share that allowance: registration probes only the 33-byte header,
 then existing queue advancement starts at most one decoder per step by default. Temporarily busy
 memory queues the original load instead of selecting whole-image fallback. Decoder starts have
@@ -120,11 +123,13 @@ engine memory pool or scheduling lane. Source transfer is explicit (`IWorkerAsse
 and all GPU work/publication stays at existing safe boundaries. Cancelling an active read revokes
 publication immediately but keeps its allowance until worker cleanup; the producer budget can
 therefore temporarily include cancelled work no longer attached to an active array plan. The
-executor is caller-owned and must outlive its dependent queues/recipes. Default PNG loading is
-unchanged; see [native background validation](png-background-validation-2026-10-17.md).
+executor is caller-owned and must outlive its dependent queues/recipes. When explicitly
+enabled, GXE's queue owns its one worker until runtime disposal; an explicit GX queue
+still borrows its executor. See [native background validation](png-background-validation-2026-10-17.md).
 The [worker tuning follow-up](png-worker-tuning-2026-10-18.md) documents explicit strip/concurrency
 choices and controlled read-latency tests. First-strip decode now overlaps owner allocation; it
-does not change the shared limits or automatically enable worker execution in the engine.
+does not change the shared limits. GXE's later runtime-loading integration keeps
+background execution opt-in, with a 128 KiB mailbox when enabled.
 The GL adapter shares one lazy 64 KiB reload strip
 across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
 count as a retained managed/source payload. Metadata/provider overhead and the original stream's
@@ -497,6 +502,14 @@ ready. SDF/custom text, filters, 3D and arbitrary materials are outside this tic
 The optional `fastQuad` variant prepares the standalone quad program without creating
 its vertex buffer; the buffer remains lazy until a quad is actually drawn.
 
+Request descriptions and linked programs are not one-to-one. GX GL uses bounded
+capacities for the two standard multi-sampler transports: 2, 4, 8 and so on, capped
+at the active slot limit. Requests for three and four samplers can share a program,
+while five through eight share the next capacity when supported. Other transports
+remain independent. Capability validation still applies to each request; a cached
+wider program does not override the active profile. Observer counts describe the
+selected program capacity, not the number of textures in a particular draw.
+
 Declared requests bypass discovery age/use thresholds, not memory-pressure,
 headroom, shared CPU-budget or measured compiler-cost gates. The shared 2D/3D shader
 queue attempts at most one variant per maintenance pass. `backgroundScheduled`
@@ -507,8 +520,10 @@ manual preparation. A ticket retains at most `maxBatchShaderVariants` unique
 descriptions (64 by default); requests exceeding that bound are rejected.
 
 `prepare(maxPrograms = 1)` activates the owning window and prepares at most that
-many missing exact variants. It bypasses background pacing, not capability or
-render-scope safety, and returns newly prepared variants, not driver work remaining.
+many cold requests. It bypasses background pacing, not capability or render-scope
+safety, and returns the number prepared, not driver work remaining. Compatible
+requests already made ready by that work are skipped, so `variantCount` can exceed
+the number of linked programs and one preparation can satisfy several descriptions.
 Use it on a loading screen when an indivisible compile cannot fit maintenance.
 Normal backend initialization may precede preparation. It uploads no source
 textures and draws nothing. The ticket remains tied to its original runtime even
@@ -533,6 +548,12 @@ safe boundaries, failure/retry and scheduling gates. `BatchShaderWarmupGpuOracle
 checks real native cache reuse, first-draw pixels, no preparation uploads/draws,
 shader-source cleanup, invalidation, pressure and opt-outs. Neither is GPU-time or
 cross-device certification.
+
+`SamplerProgramCapacityGpuOracle` also checks native program cardinality, changing
+batch widths, unused sampler state, mixed premultiplied/straight alpha and pixel
+equivalence against single-texture draws. See the
+[capacity validation](batch-shader-capacity-validation-2026-11-01.md) for results
+and the remaining first-use driver limitations.
 
 ## Tests
 

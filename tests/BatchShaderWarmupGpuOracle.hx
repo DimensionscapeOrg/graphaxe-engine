@@ -29,7 +29,7 @@ class BatchShaderWarmupGpuOracle {
 		var roots=[new Sprite(),new Sprite(),new Sprite()],previous=api.batchShaderObserver;
 		var observer=new BatchShaderProbe(previous);api.batchShaderObserver=observer;
 		try {
-			check(context.getMaxBatchTextureSlots()>=3 && context.supportsTextureArrays(),"Fixture supports requested variants");
+			check(context.getMaxBatchTextureSlots()>=9 && context.supportsTextureArrays(),"Fixture supports nine slots and arrays for distinct cold-capacity checks");
 			for(i in 0...3) {
 				var texture=Texture.fromColor(24,24,0x315577+i*0x1930);sources.push(texture);
 				var image=new Image(texture);image.x=i*28;roots[0].addChild(image);
@@ -48,7 +48,8 @@ class BatchShaderWarmupGpuOracle {
 			job.prepare(3);check(job.ready,"All exact native variants ready before reveal");
 			check(gl.shaderProgramCompilations-before==cold && observer.compilations+observer.fastQuadCompilations==cold,"Declared preparation uses the normal native program caches");
 			check(context.getTextureUploadCount()==uploads && observer.uses==0,"Loading preparation draws nothing and uploads no source textures");
-			check(GL.getProgramParameter(gl.multiSamplerPrograms.get(3).program,GL.ATTACHED_SHADERS)==0,"Linked programs do not retain compile-source shader objects");
+			var capacity=gx.rendering._internal.SamplerProgramCapacity.resolve(3,gl.maxBatchTextureSlots);
+			check(GL.getProgramParameter(gl.multiSamplerPrograms.get(capacity).program,GL.ATTACHED_SHADERS)==0,"Linked programs do not retain compile-source shader objects");
 			before=gl.shaderProgramCompilations;
 			for(index in 0...roots.length) {
 				runtime.renderToTexture(target,roots[index],new Matrix(),1,true,0x112233,1);
@@ -106,7 +107,9 @@ class BatchShaderWarmupGpuOracle {
 			options.maintenanceMilliseconds=Math.max(options.maintenanceMilliseconds,owner.shaderWarmup.estimatedMilliseconds*2+1);
 			before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
 			check(ticket.ready && gl.batchShaderCompilations-before==Std.int(Math.min(1,cold)),"Next maintenance pass prepares only a still-missing variant");
-			blocked=facade.requestBatchShaders([new BatchShaderVariant(MULTI_SAMPLER,8)]);
+			// Seven and eight now share one program. Choose the next capacity so
+			// pressure/opt-out checks still exercise genuinely cold work.
+			blocked=facade.requestBatchShaders([new BatchShaderVariant(MULTI_SAMPLER,9)]);
 			owner.memoryPressureBytes=0;before=gl.batchShaderCompilations;advance(gx.utils.TimeTools.nowSeconds());
 			check(!blocked.ready && gl.batchShaderCompilations==before,"Declared shader need still respects memory pressure");
 			owner.memoryPressureBytes=null;options.shaderWarmupEnabled=false;

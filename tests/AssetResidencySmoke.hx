@@ -101,6 +101,9 @@ class AssetResidencySmoke {
 		check(runtime.painter.textureUsageObserver==prior,"Deferred last release restores observer");
 		owner.enabled=true; check(runtime.painter.textureUsageObserver!=prior,"Re-enable automatically reattaches");
 		owner.detach(); peer.detach(); check(runtime.painter.textureUsageObserver==prior,"Detach cleanup");
+		// This fixture bypasses runtime construction/disposal, so release its owned
+		// upload service explicitly after the engine owners have detached.
+		if (runtime.textureUploadQueue != null) runtime.textureUploadQueue.dispose();
 		replay.close(); for (t in replayTextures) t.dispose();
 		for (value in [manager,budgeted,skipped,capped,transient]) value.close();
 		for (t in pool.concat([a,b,c,late,repeat,mip,explicit,optedOut])) t.dispose(); packed.dispose();

@@ -10,6 +10,10 @@ import gxe.assets._internal.ResidencyCoordinator;
 class AssetResidency {
 	public var enabled(get, set):Bool;
 	public var options(get, never):AssetResidencyOptions;
+	/** Stream defaults and CPU execution policy. Configure before first attachment;
+	 * explicit stream options, existing runtime defaults and existing queues win.
+	 */
+	public var loadingOptions(get, never):TextureLoadingOptions;
 	public var stats(get, never):AssetResidencyStats;
 	/** Runtime-shared scheduling mode. Changes take effect at the next safe render boundary.
 	 * Immediate may hitch; eligibility, memory targets and atomic publication still apply.
@@ -35,9 +39,10 @@ class AssetResidency {
 	private var runtime:GraphaxeRuntime;
 	private var coordinator:ResidencyCoordinator;
 	private var localOptions = new AssetResidencyOptions();
+	private var localLoadingOptions = new TextureLoadingOptions();
 	private var emptyStats = new AssetResidencyStats();
 	public function new() {}
-	/** Declare exact standard batch variants before scene reveal. Enqueues only CPU
+	/** Declare standard batch requirements before scene reveal. Enqueues only CPU
 	 * descriptions; preparation runs at safe engine maintenance boundaries. With
 	 * automatic residency/warmup disabled, the ticket still supports explicit prepare().
 	 */
@@ -61,6 +66,7 @@ class AssetResidency {
 		active = value; bind(); return value;
 	}
 	private function get_options():AssetResidencyOptions return coordinator != null ? coordinator.options : localOptions;
+	private function get_loadingOptions():TextureLoadingOptions return coordinator != null ? coordinator.loadingOptions : localLoadingOptions;
 	private function get_stats():AssetResidencyStats return coordinator != null ? coordinator.stats : emptyStats;
 	/** Explicit resource scan for diagnostics, not intended as a per-frame HUD getter.
 	 * This context's raw allocations are available even when automatic promotion is disabled.
@@ -81,15 +87,15 @@ class AssetResidency {
 	@:allow(gxe.game.Engine)
 	@:allow(gxe.game.GameApplication)
 	private function detach():Void {
-		if (coordinator != null) { localOptions = coordinator.options; ResidencyCoordinator.release(coordinator); coordinator = null; }
+		if (coordinator != null) { localOptions = coordinator.options; localLoadingOptions = coordinator.loadingOptions; ResidencyCoordinator.release(coordinator); coordinator = null; }
 		runtime = null;
 	}
 	private function bind():Void {
 		if (coordinator != null && (!active || runtime == null)) {
-			localOptions = coordinator.options; ResidencyCoordinator.release(coordinator); coordinator = null;
+			localOptions = coordinator.options; localLoadingOptions = coordinator.loadingOptions; ResidencyCoordinator.release(coordinator); coordinator = null;
 		}
 		if (coordinator == null && active && runtime != null) {
-			coordinator = ResidencyCoordinator.acquire(runtime, localOptions);
+			coordinator = ResidencyCoordinator.acquire(runtime, localOptions, localLoadingOptions);
 			if(localPressure!=null)coordinator.memoryPressureBytes=localPressure;
 		}
 	}

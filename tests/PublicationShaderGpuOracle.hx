@@ -24,7 +24,9 @@ class PublicationShaderGpuOracle {
 		for(kind in ["array","tree","migration"]) {
 			gl.invalidate();gl.getMaxBatchTextureSlots();
 			var savedSlots=gl.maxBatchTextureSlots,savedArrays=gl.textureArraysSupported;
-			gl.maxBatchTextureSlots=4;gl.textureArraysSupported=kind!="tree";
+			// A six-slot terminal bucket leaves the forecast four-slot program
+			// cold; a four-slot baseline would already cover three samplers.
+			gl.maxBatchTextureSlots=6;gl.textureArraysSupported=kind!="tree";
 			var options=new AssetResidencyOptions();options.promotionMode=Immediate;
 			options.minimumAgeSeconds=0;options.minimumUsedFrames=1;options.minimumBenefitFrames=1;
 			options.migrationEnabled=false;options.minimumMigrationAgeSeconds=0;options.migrationIntervalSeconds=.01;
@@ -34,7 +36,7 @@ class PublicationShaderGpuOracle {
 			function advance(now:Float):Void manager.advance(now,kind!="tree",gl.getMaxTextureSize(),gl,gl,gl);
 			function draw():Int return painter.renderToTarget(root,gl,target.renderTarget,96,64,new Matrix(),1,0x102030,1,true).drawCalls;
 			try {
-				var selected=kind=="migration" ? 6 : 4,count=selected+2;
+				var selected=kind=="migration" ? 10 : 6,count=selected+2;
 				for(i in 0...count) {
 					var texture=Texture.fromColor(8,8,(i*352971+0x123456)&0xFFFFFF);sources.push(texture);
 					if(kind!="tree") {var family=new TextureArrayFamily("publication-"+kind+"-"+i);family.addTexture(texture);families.push(family);texture.data.allowFamilyPlacement=true;}
@@ -44,10 +46,10 @@ class PublicationShaderGpuOracle {
 				advance(0);
 				if(kind=="migration") {
 					options.requireBatchBenefitEvidence=false;options.shaderWarmupEnabled=false;
-					for(pair in 0...3) {
+					for(pair in 0...5) {
 						for(i in pair*2...pair*2+2)manager.observeTexture(sources[i]);advance(.1+pair*.1);
 					}
-					check(manager.stats.families==3,"Migration begins with three live generations");
+					check(manager.stats.families==5,"Migration begins with five live generations");
 					options.requireBatchBenefitEvidence=true;options.shaderWarmupEnabled=true;options.migrationEnabled=true;
 				}
 				var before=draw();reference=gl.captureRenderTarget(target.renderTarget);

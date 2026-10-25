@@ -31,6 +31,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private static var runtimes:ObjectMap<GraphaxeRuntime, ResidencyCoordinator> = new ObjectMap();
 	private static var nextId:Int = 0;
 	public var options(default, null):gxe.assets.AssetResidencyOptions;
+	public var loadingOptions(default, null):gxe.assets.TextureLoadingOptions;
+	private var loadingPolicy:TextureLoadingPolicy;
 	public var stats(default, null) = new gxe.assets.AssetResidencyStats();
 	private var runtime:GraphaxeRuntime;
 	private var previous:ITextureUsageObserver;
@@ -210,10 +212,11 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var admissionPolicy:AdmissionPolicy;
 	private var admissionRevision:Int=0;
 
-	public static function acquire(runtime:GraphaxeRuntime, options:gxe.assets.AssetResidencyOptions):ResidencyCoordinator {
+	public static function acquire(runtime:GraphaxeRuntime, options:gxe.assets.AssetResidencyOptions, ?loadingOptions:gxe.assets.TextureLoadingOptions):ResidencyCoordinator {
 		var result = runtimes.get(runtime);
 		if (result == null) {
-			result = new ResidencyCoordinator(options); result.runtime = runtime;
+			result = new ResidencyCoordinator(options, loadingOptions); result.runtime = runtime;
+			result.loadingPolicy.attach(runtime);
 			result.previous = runtime.painter.textureUsageObserver;
 			result.previousPressure=Std.isOfType(result.previous,ITextureBatchPressureObserver) ? cast result.previous : null;
 			result.previousCapabilities=Std.isOfType(result.previous,ITextureBatchCapabilityObserver) ? cast result.previous : null;
@@ -230,8 +233,10 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		value.owners--;
 		if (value.owners == 0 && !value.runtime.isRenderScopeActive()) value.close();
 	}
-	public function new(options:gxe.assets.AssetResidencyOptions) {
+	public function new(options:gxe.assets.AssetResidencyOptions, ?loadingOptions:gxe.assets.TextureLoadingOptions) {
 		this.options = options; options.validate(); costModel = new ResidencyCostModel(options);
+		this.loadingOptions = loadingOptions != null ? loadingOptions : new gxe.assets.TextureLoadingOptions();
+		this.loadingOptions.validate(); loadingPolicy = new TextureLoadingPolicy(this.loadingOptions);
 		geometryBudget=new GeometryBudget(options,stats);
 		modelShaders=new ResidencyModelShaders(options);
 	}
@@ -1333,6 +1338,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				&& data.compressed.levels.length==family.compressedMipLevelCount && data.compressed.totalBytes==family.compressedBytesPerLayer));
 	}
 	private function close():Void {
+		loadingPolicy.detach();
 		modelShaders.clear();
 		// Restore only our own observer; never replace a later caller's override.
 		if(batchShaderLink!=null) {
