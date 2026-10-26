@@ -77,6 +77,6 @@ private class WarmupCoordinator extends ResidencyCoordinator {
 		super(options);this.runtime=runtime;owners=1;saved=ResidencyCoordinator.runtimes.get(runtime);ResidencyCoordinator.runtimes.set(runtime,this);
 	}
 	public function finish():Void {
-		shaderWarmup.clear();geometryMaintenance.clear();if(saved!=null)ResidencyCoordinator.runtimes.set(runtime,saved);else ResidencyCoordinator.runtimes.remove(runtime);
+		close();if(saved!=null && !ResidencyCoordinator.runtimes.exists(runtime))ResidencyCoordinator.runtimes.set(runtime,saved);
 	}
 }

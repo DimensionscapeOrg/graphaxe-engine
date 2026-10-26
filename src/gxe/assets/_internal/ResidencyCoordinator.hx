@@ -35,6 +35,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var loadingPolicy:TextureLoadingPolicy;
 	public var stats(default, null) = new gxe.assets.AssetResidencyStats();
 	private var runtime:GraphaxeRuntime;
+	private var closed:Bool=false;
 	private var previous:ITextureUsageObserver;
 	private var previousPressure:ITextureBatchPressureObserver;
 	private var previousCapabilities:ITextureBatchCapabilityObserver;
@@ -45,6 +46,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var modelShaders:ResidencyModelShaders;
 	public function observeModelShaderTexture(renderer:gxe.rendering.IModelShaderPreparation,texture:Texture,gpu:Bool,candidate:Bool):Void {
 		if(previousModelShaders!=null)previousModelShaders.observeModelShaderTexture(renderer,texture,gpu,candidate);
+		if(closed)return;
 		if(options.shaderWarmupEnabled && renderer!=null && texture!=null && renderer.canPrepareModelShaders(runtime))modelShaders.observe(renderer,texture.data,gpu,candidate,time);
 	}
 	public static function forgetModelShaderEvidence(runtime:GraphaxeRuntime,renderer:gxe.rendering.IModelShaderPreparation):Void {
@@ -65,11 +67,11 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		return memoryPressureBytes=value;
 	}
 	public function renderStarting(updateMilliseconds:Float,targetFrameRate:Float):Void {
-		renderStart=TimeTools.nowSeconds();updateWork=updateMilliseconds;targetFps=targetFrameRate;maintenanceSpent=0;
+		if(!closed){renderStart=TimeTools.nowSeconds();updateWork=updateMilliseconds;targetFps=targetFrameRate;maintenanceSpent=0;}
 		if(previousWork!=null)previousWork.renderStarting(updateMilliseconds,targetFrameRate);
 	}
 	public function renderCompleted(cpuMilliseconds:Float,successful:Bool):Void {
-		frameBudget.record(TimeTools.nowSeconds(),Math.max(0,cpuMilliseconds-maintenanceSpent),successful);
+		if(!closed)frameBudget.record(TimeTools.nowSeconds(),Math.max(0,cpuMilliseconds-maintenanceSpent),successful);
 		if(previousWork!=null)previousWork.renderCompleted(cpuMilliseconds,successful);
 	}
 	private var bindingFamilies:ObjectMap<TextureArrayFamily,Array<ResidencyRecord>> = new ObjectMap();
@@ -98,7 +100,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var observedBatchShaders:gxe.assets.BatchShaderWarmup;
 	private var batchShaderRequests:Array<gxe.assets.BatchShaderWarmup>=[];
 	public function requestBatchShaders(task:gxe.assets.BatchShaderWarmup):Void {
-		if(batchShaderRequests.length>=options.maxShaderWarmupTasks)return;
+		if(closed || batchShaderRequests.length>=options.maxShaderWarmupTasks)return;
 		batchShaderRequests.push(task);
 		if(options.shaderWarmupEnabled)task.backgroundScheduled=shaderWarmup.observe(task,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true);
 	}
@@ -280,6 +282,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		if(stats.residentBytes>stats.peakReservedBytes)stats.peakReservedBytes=stats.residentBytes;
 	}
 	public function beforeRender(context:RenderContext):Void {
+		if(closed){if(previous!=null)previous.beforeRender(context);return;}
 		bindBatchShaderContext(context);
 		if (!context.isFrameActive()) {
 			if (costModel.windows > 0) {
@@ -297,7 +300,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	}
 	public function observeTexture(texture:Texture):Void {
 		if (previous != null) previous.observeTexture(texture);
-		if (runtime != null && owners == 0) return;
+		if (closed || (runtime != null && owners == 0)) return;
 		var data = texture != null ? texture.data : null;
 		if (data == null || data.disposed) return;
 		var record = byData.get(data);
@@ -321,11 +324,13 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	}
 	public function beginModelEvidence(domain:String,enabled:Bool,arrays:Bool,maxInstances:Int):Void {
 		if(previousModels!=null)previousModels.beginModelEvidence(domain,enabled,arrays,maxInstances);
+		if(closed)return;
 		costModel.beginInstances(domain,enabled,arrays,maxInstances);
 		stats.benefitWindows=costModel.windows;stats.benefitEntries=costModel.entries;
 	}
 	public function observeModelTextureRun(domain:String,textures:Array<Texture>,draws:Int,arrays:Bool,maxInstances:Int):Void {
 		if(previousModels!=null)previousModels.observeModelTextureRun(domain,textures,draws,arrays,maxInstances);
+		if(closed)return;
 		if(textures==null || textures.length>getModelEvidenceLimit()){stats.evidenceRejected++;return;}
 		evidenceScans+=textures.length;
 		var sources:Array<TextureData>=[],key=new StringBuf();
@@ -348,6 +353,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		observePressure(textures,capacity,breaks,capabilities);
 	}
 	private function observePressure(textures:Array<Texture>,capacity:Int,breaks:Int,capabilities:TextureBatchCapabilities):Void {
+		if(closed)return;
 		stats.texturePressureEvents += breaks;
 		if (textures == null || textures.length > options.maxScanPerFrame-evidenceScans) { stats.evidenceRejected++; return; }
 		evidenceScans += textures.length;
@@ -367,7 +373,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	}
 	public function observeRawTextureBindings(info:BatchTextureInfo):Void {
 		if(previousBindings!=null)previousBindings.observeRawTextureBindings(info);
-		if(info==null)return;
+		if(closed || info==null)return;
 		observeBindingTexture(info.texture);if(info.textures!=null)for(value in info.textures)observeBindingTexture(value);
 		observeBindingFamily(info.arrayFamily);if(info.arrayFamilies!=null)for(value in info.arrayFamilies)observeBindingFamily(value);
 	}
@@ -402,6 +408,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	/** Safe-boundary scheduler separated for deterministic policy tests. */
 	public function replayRetainedFrame():Void {
 		if (previous != null) previous.replayRetainedFrame();
+		if(closed)return;
 		for (record in records) if (record.lastFrame == frame - 1) {
 			record.lastFrame = frame; record.lastSeen = time; record.usedFrames++;
 			if(record.bindingFrame==frame-1){record.bindingFrame=frame;record.bindingUntil=time+options.idleSeconds;}
@@ -411,6 +418,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 
 	/** Safe-boundary scheduler separated for deterministic policy tests. */
 	public function advance(now:Float, arraysSupported:Bool, maxTextureSize:Int,?preparer:ITextureArrayPreparationContext,?refresher:ITextureArrayRefreshContext,?texturePreparer:ITexturePreparationContext):Void {
+		if(closed)return;
 		var start = TimeTools.nowSeconds();
 		shaderWarmup.beginPass();
 		options.validate(); time = now; frame++;
@@ -1338,6 +1346,11 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				&& data.compressed.levels.length==family.compressedMipLevelCount && data.compressed.totalBytes==family.compressedBytesPerLayer));
 	}
 	private function close():Void {
+		if(closed)return;
+		closed=true;owners=0;
+		// Relinquish only our registration, before cleanup can invoke caller code.
+		// A retained observer may outlive this owner and a replacement may already exist.
+		if(runtime!=null && runtimes.get(runtime)==this)runtimes.remove(runtime);
 		loadingPolicy.detach();
 		modelShaders.clear();
 		// Restore only our own observer; never replace a later caller's override.
@@ -1371,7 +1384,6 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			runtime.painter.invalidateRetainedScene();
 			if (runtime.painter.textureUsageObserver == this) runtime.painter.textureUsageObserver = previous;
 			if(runtime.workObserver==this)runtime.workObserver=previousWork;
-			runtimes.remove(runtime);
 		}
 	}
 }

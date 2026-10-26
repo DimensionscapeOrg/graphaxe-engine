@@ -111,5 +111,5 @@ private class ModelPublicationCoordinator extends ResidencyCoordinator {
 	var saved:ResidencyCoordinator;
 	public function new(runtime:GraphaxeRuntime,options:AssetResidencyOptions){super(options);this.runtime=runtime;owners=1;saved=ResidencyCoordinator.runtimes.get(runtime);ResidencyCoordinator.runtimes.set(runtime,this);}
 	override public function beforeRender(context:gx.rendering.RenderContext):Void {}
-	public function finish():Void {close();if(saved!=null)ResidencyCoordinator.runtimes.set(runtime,saved);}
+	public function finish():Void {close();if(saved!=null && !ResidencyCoordinator.runtimes.exists(runtime))ResidencyCoordinator.runtimes.set(runtime,saved);}
 }

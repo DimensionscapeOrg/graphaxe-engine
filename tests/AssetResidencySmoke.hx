@@ -100,6 +100,37 @@ class AssetResidencySmoke {
 		context.inFrame=false; shared.beforeRender(context);
 		check(runtime.painter.textureUsageObserver==prior,"Deferred last release restores observer");
 		owner.enabled=true; check(runtime.painter.textureUsageObserver!=prior,"Re-enable automatically reattaches");
+		var replacement=owner.coordinator;
+		shared.beforeRender(context);shared.close();
+		check(ResidencyCoordinator.runtimes.get(runtime)==replacement,"Stale observer teardown cannot unregister the replacement owner");
+		check(runtime.painter.textureUsageObserver==replacement && runtime.workObserver==replacement,"Stale teardown preserves live hooks");
+		var shadow=new ResidencyCoordinator(options());shadow.runtime=runtime;shadow.owners=1;shadow.close();
+		check(ResidencyCoordinator.runtimes.get(runtime)==replacement && runtime.painter.textureUsageObserver==replacement
+			&& runtime.workObserver==replacement,"Closing an unregistered owner cannot remove another owner's registration or hooks");
+		var oldPasses=shared.stats.maintenancePasses,oldPressure=shared.stats.texturePressureEvents;
+		shared.advance(.8,true,4096,preparedContext,preparedContext,preparedContext);
+		shared.observeTexture(replayTextures[0]);shared.textureCapacityReached(replayTextures,1,1);
+		shared.beginModelEvidence("retired",true,false,16);shared.observeModelTextureRun("retired",replayTextures,2,false,16);
+		shared.renderStarting(0,120);shared.renderCompleted(12,true);shared.replayRetainedFrame();
+		check(shared.stats.maintenancePasses==oldPasses && shared.stats.texturePressureEvents==oldPressure
+			&& shared.stats.tracked==0 && shared.stats.benefitWindows==0 && !shared.frameBudget.sampled,"Closed coordinator callbacks cannot restart policy or collect evidence");
+		// A caller can retain a forwarding hook across opt-out/rebind. The retired
+		// owner must stay inert without swallowing the caller's earlier observer.
+		var usageWrapper=new LifecycleUsageForwarder(replacement),workWrapper=new LifecycleWorkForwarder(replacement);
+		runtime.painter.textureUsageObserver=usageWrapper;runtime.workObserver=workWrapper;
+		owner.enabled=false;owner.enabled=true;var rebound=owner.coordinator;
+		var priorFrames=prior.frames,priorObservations=prior.observations;
+		rebound.beforeRender(context);rebound.observeTexture(replayTextures[0]);
+		runtime.workObserver.renderStarting(0,120);runtime.workObserver.renderCompleted(1,true);
+		check(ResidencyCoordinator.runtimes.get(runtime)==rebound && runtime.painter.textureUsageObserver==rebound
+			&& runtime.workObserver==rebound,"Forwarding through retired hooks preserves the rebound coordinator");
+		check(usageWrapper.frames==1 && usageWrapper.observations==1 && prior.frames==priorFrames+1
+			&& prior.observations==priorObservations+1,"Retired hooks still forward earlier caller observations once");
+		check(workWrapper.starts==1 && workWrapper.completions==1 && !replacement.frameBudget.sampled
+			&& rebound.frameBudget.sampled,"Retired work hooks forward without recording their own frame policy");
+		owner.enabled=false;
+		check(runtime.painter.textureUsageObserver==usageWrapper && runtime.workObserver==workWrapper,"Final release preserves later caller wrappers");
+		runtime.painter.textureUsageObserver=prior;runtime.workObserver=null;
 		owner.detach(); peer.detach(); check(runtime.painter.textureUsageObserver==prior,"Detach cleanup");
 		// This fixture bypasses runtime construction/disposal, so release its owned
 		// upload service explicitly after the engine owners have detached.
@@ -194,6 +225,25 @@ class AssetResidencySmoke {
 		large.close(); for(t in largeTextures){t.data.arrayFamily.dispose();t.dispose();}
 		trace('AssetResidencySmoke: $checks checks passed');
 	}
+}
+
+private class LifecycleUsageForwarder implements ITextureUsageObserver {
+	var previous:ITextureUsageObserver;
+	public var frames=0;
+	public var observations=0;
+	public function new(previous:ITextureUsageObserver)this.previous=previous;
+	public function beforeRender(context:RenderContext):Void {frames++;previous.beforeRender(context);}
+	public function observeTexture(texture:Texture):Void {observations++;previous.observeTexture(texture);}
+	public function replayRetainedFrame():Void previous.replayRetainedFrame();
+}
+
+private class LifecycleWorkForwarder implements gx.runtime.IRuntimeWorkObserver {
+	var previous:gx.runtime.IRuntimeWorkObserver;
+	public var starts=0;
+	public var completions=0;
+	public function new(previous:gx.runtime.IRuntimeWorkObserver)this.previous=previous;
+	public function renderStarting(update:Float,fps:Float):Void {starts++;previous.renderStarting(update,fps);}
+	public function renderCompleted(milliseconds:Float,successful:Bool):Void {completions++;previous.renderCompleted(milliseconds,successful);}
 }
 
 @:access(gx._internal.lime.rendering.GLRenderContext)

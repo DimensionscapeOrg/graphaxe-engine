@@ -22,12 +22,15 @@ import lime.graphics.opengl.GL;
 @:access(gx.display._internal.GPUViewGLState)
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx.display.RenderView)
+@:access(gxe.assets._internal.ResidencyCoordinator)
 class ManagedRenderStateGpuOracle {
 	public static function run(runtime:GraphaxeRuntime):Dynamic {
 		if (runtime.isRenderScopeActive()) throw "Managed state oracle requires a safe boundary";
 		var checks=0, errors:Array<String>=[], cases:Array<String>=[];
 		function check(ok:Bool,label:String):Void {checks++; if (!ok && errors.length<24) errors.push(label);}
 		var context:gx._internal.lime.rendering.GLRenderContext=cast runtime.context;
+		var owner=gxe.assets._internal.ResidencyCoordinator.runtimes.get(runtime),workObserver=runtime.workObserver;
+		var hostChildren=runtime.stage.getChildren();
 		var observer=runtime.painter.textureUsageObserver; runtime.painter.textureUsageObserver=null;
 		var root=new Sprite(), clipped=new Sprite(), view=new View3D(96,96);
 		var target=runtime.createRenderTexture(128,128,true,false,1);
@@ -120,8 +123,9 @@ class ManagedRenderStateGpuOracle {
 			check(context.managedDrawStates.length==allocated,"Warm state scopes reuse storage");
 			for(state in context.managedDrawStates)check(state.framebuffer==null && state.target==null,"Released scope drops target references");
 			// Explicit texture captures cannot exercise direct presentation. Use a real main frame.
-			var children=runtime.stage.getChildren(), savedAA=runtime.antialiasMode;
-			for(child in children)child.removeFromParent(); runtime.stage.addChild(root);
+			var children=runtime.stage.getChildren(),visibility=[for(child in children)child.visible],savedAA=runtime.antialiasMode;
+			// Hide host roots without unmounting their applications or replacing engine owners.
+			for(child in children)if(child!=root)child.visible=false;
 			try {
 				runtime.antialiasMode=AntialiasMode.OFF;
 				view.renderViewMode=RenderViewMode.DIRECT; view.continuous=true; view.invalidateScene();
@@ -137,10 +141,16 @@ class ManagedRenderStateGpuOracle {
 				bad.removeFromParent(true); runtime.render(null,true,false);
 				check(GL.getError()==GL.NO_ERROR,"Direct recovery GL error"); cases.push("Main-frame direct rendering and failure recovery");
 			} catch(error:Dynamic)errors.push(Std.string(error));
-			runtime.antialiasMode=savedAA; root.removeFromParent();for(child in children)runtime.stage.addChild(child);
+			runtime.antialiasMode=savedAA;for(i in 0...children.length)children[i].visible=visibility[i];
 		} catch(error:Dynamic)errors.push(Std.string(error));
 		if(reference!=null)reference.dispose(); root.removeFromParent(true); source.dispose(); texture.dispose(); target.dispose();
-		runtime.painter.textureUsageObserver=observer; runtime.invalidateRenderStateCache();
+		if(runtime.painter.textureUsageObserver==null)runtime.painter.textureUsageObserver=observer;
+		check(gxe.assets._internal.ResidencyCoordinator.runtimes.get(runtime)==owner,"Managed-state validation preserves the live engine registration");
+		check(runtime.painter.textureUsageObserver==observer && runtime.workObserver==workObserver,"Managed-state validation restores caller observer hooks");
+		if(owner!=null)check(!owner.closed && owner.owners>0,"Managed-state validation does not close the host engine owner");
+		var restored=runtime.stage.getChildren();check(restored.length==hostChildren.length,"Host roots remain mounted");
+		for(i in 0...hostChildren.length)check(restored[i]==hostChildren[i],"Host stage order is preserved");
+		runtime.invalidateRenderStateCache();
 		return {success:errors.length==0,assertions:checks,errors:errors,cases:cases};
 	}
 }

@@ -148,7 +148,7 @@ private class GeometryCoordinator extends gxe.assets._internal.ResidencyCoordina
 	}
 	override public function beforeRender(context:gx.rendering.RenderContext):Void {}
 	public function finish():Void {
-		geometryMaintenance.clear();if(saved!=null)gxe.assets._internal.ResidencyCoordinator.runtimes.set(runtime,saved);else gxe.assets._internal.ResidencyCoordinator.runtimes.remove(runtime);
+		close();if(saved!=null && !gxe.assets._internal.ResidencyCoordinator.runtimes.exists(runtime))gxe.assets._internal.ResidencyCoordinator.runtimes.set(runtime,saved);
 	}
 }
 

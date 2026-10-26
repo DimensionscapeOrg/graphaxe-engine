@@ -14,6 +14,14 @@ members require explicit `allowFamilyPlacement` consent before borrowing storage
 Unsupported, stale, repeating borrowed or opted-out sampling uses the original
 backing. Retirement/disabling releases managed backing, never original textures.
 
+The last runtime owner closes its coordinator at a safe boundary. Closure is terminal
+and idempotent: it removes only its own registry entry, retires its work once and
+restores hooks only when it still owns them. Caller wrappers may retain an old
+coordinator across opt-out/rebind; retired callbacks still forward earlier hooks
+but cannot restart maintenance or collect policy evidence. A stale callback cannot
+unregister a replacement coordinator. Explicitly overwriting a live hook is still
+the caller's responsibility; teardown does not overwrite later caller installations.
+
 ## Admission and scheduling
 
 Existence alone is not a reason to repack. Eligible resources must warm up and
