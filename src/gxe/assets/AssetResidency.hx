@@ -57,7 +57,27 @@ class AssetResidency {
 		for(variant in variants)if(!task.add(variant)) {
 			task.dispose();throw new gx.errors.ArgumentError("Batch shader request exceeds its variant bound.");
 		}
-		if(coordinator!=null && task.variantCount>0)coordinator.requestBatchShaders(task);
+		if(coordinator!=null && task.variantCount>0)coordinator.requestShaderWarmup(task);
+		return task;
+	}
+	/** Declare SDF and actual filter-pass descriptions before scene reveal. Shares
+	 * batch/3D scheduling limits; explicit prepare() remains available when opted out.
+	 */
+	public function requestUiShaders(variants:Array<gx.rendering.UiShaderVariant>):UiShaderWarmup
+	{
+		if (runtime == null || variants == null) throw new gx.errors.ArgumentError("UI shader requests need an attached runtime and variants.");
+		options.validate();
+		var requestedRuntime = runtime;
+		var task = new UiShaderWarmup(function() {
+			var context = !requestedRuntime.disposed ? requestedRuntime.context : null;
+			return Std.isOfType(context, gx.rendering.IUiShaderPreparationContext) ? cast context : null;
+		}, runtime, options.maxBatchShaderVariants);
+		try
+		{
+			for (variant in variants) if (!task.add(variant)) throw new gx.errors.ArgumentError("UI shader request exceeds its variant bound.");
+		}
+		catch (error:Dynamic) { task.dispose(); throw error; }
+		if (coordinator != null && task.variantCount > 0) coordinator.requestShaderWarmup(task);
 		return task;
 	}
 	private function get_enabled():Bool return active;

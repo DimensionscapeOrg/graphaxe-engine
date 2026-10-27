@@ -67,7 +67,7 @@ class AssetResidencyOptions {
 	/** Prepare observed/requested 2D and 3D variants in maintenance; false keeps lazy/manual compilation. */
 	public var shaderWarmupEnabled:Bool=true;
 	public var maxShaderWarmupTasks:Int=32;
-	/** Exact standard 2D variant descriptions retained per readiness job. */
+	/** Exact standard-batch or UI variant descriptions retained per readiness job. */
 	public var maxBatchShaderVariants:Int=64;
 	/** Bound participating retained geometry caches; overflow draws uncached. */
 	public var maxGeometryCaches:Int=32;

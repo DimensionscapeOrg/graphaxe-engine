@@ -98,11 +98,11 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var batchShaderContext:gx.rendering.IBatchShaderPreparationContext;
 	private var batchShaderLink:BatchShaderObserverLink;
 	private var observedBatchShaders:gxe.assets.BatchShaderWarmup;
-	private var batchShaderRequests:Array<gxe.assets.BatchShaderWarmup>=[];
-	public function requestBatchShaders(task:gxe.assets.BatchShaderWarmup):Void {
-		if(closed || batchShaderRequests.length>=options.maxShaderWarmupTasks)return;
-		batchShaderRequests.push(task);
-		if(options.shaderWarmupEnabled)task.backgroundScheduled=shaderWarmup.observe(task,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true);
+	private var shaderRequests:Array<IShaderWarmupRequest>=[];
+	public function requestShaderWarmup(task:IShaderWarmupRequest):Void {
+		if(closed || shaderRequests.length>=options.maxShaderWarmupTasks)return;
+		shaderRequests.push(task);
+		if(options.shaderWarmupEnabled)task.setBackgroundScheduled(shaderWarmup.observe(task,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true));
 	}
 	private function bindBatchShaderContext(context:RenderContext):Void {
 		var next=options.shaderWarmupEnabled && owners>0 && Std.isOfType(context,gx.rendering.IBatchShaderPreparationContext)
@@ -137,12 +137,12 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	public function batchFastQuadCompiled(milliseconds:Float):Void {
 		if(options.shaderWarmupEnabled && owners>0)shaderWarmup.record(milliseconds);
 	}
-	private function refreshBatchShaderRequests():Void {
+	private function refreshShaderRequests():Void {
 		var i=0;
-		while(i<batchShaderRequests.length) {
-			var task=batchShaderRequests[i];
-			if(!task.canWarmShaders(runtime)){task.backgroundScheduled=false;batchShaderRequests.splice(i,1);continue;}
-			task.backgroundScheduled=options.shaderWarmupEnabled && shaderWarmup.observe(task,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true);i++;
+		while(i<shaderRequests.length) {
+			var task=shaderRequests[i];
+			if(!task.canWarmShaders(runtime)){task.setBackgroundScheduled(false);shaderRequests.splice(i,1);continue;}
+			task.setBackgroundScheduled(options.shaderWarmupEnabled && shaderWarmup.observe(task,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true));i++;
 		}
 	}
 	private var geometryMaintenance=new GeometryMaintenanceQueue();
@@ -180,7 +180,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	}
 	public static function forgetShaders(runtime:GraphaxeRuntime,task:IShaderWarmupTask):Void {
 		var owner=runtime!=null ? runtimes.get(runtime) : null;
-		if(owner!=null){owner.shaderWarmup.remove(task);if(Std.isOfType(task,gxe.assets.BatchShaderWarmup))owner.batchShaderRequests.remove(cast task);}
+		if(owner!=null){owner.shaderWarmup.remove(task);if(Std.isOfType(task,IShaderWarmupRequest))owner.shaderRequests.remove(cast task);}
 	}
 	public static function recordShaderCompilation(runtime:GraphaxeRuntime,milliseconds:Float):Void {
 		var owner=runtime!=null ? runtimes.get(runtime) : null;
@@ -423,7 +423,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		shaderWarmup.beginPass();
 		options.validate(); time = now; frame++;
 		reconcileContext(preparer != null ? cast preparer : cast texturePreparer);
-		refreshBatchShaderRequests();
+		refreshShaderRequests();
 		immediate=options.promotionMode==gxe.assets.AssetPromotionMode.Immediate;
 		stats.immediatePromotion=immediate;
 		if(this.texturePreparer!=texturePreparer && pendingTree!=null)cancelTreePreparation();
@@ -1361,8 +1361,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		}
 		batchShaderContext=null;batchShaderLink=null;
 		if(observedBatchShaders!=null){observedBatchShaders.dispose();observedBatchShaders=null;}
-		for(task in batchShaderRequests)task.backgroundScheduled=false;
-		batchShaderRequests.resize(0);
+		for(task in shaderRequests)task.setBackgroundScheduled(false);
+		shaderRequests.resize(0);
 		geometryBudget.close();
 		memorySources.resize(0);memorySourceSet=new ObjectMap();
 		geometryMaintenance.clear();stats.geometryCaches=0;

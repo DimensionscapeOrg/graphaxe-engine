@@ -571,6 +571,54 @@ work is finished. The first encounter with an undeclared variant can still compi
 on the drawing path. No policy makes a driver compile interruptible, and no whole
 scene hitch-free claim follows from these APIs.
 
+### SDF and filter loading requirements
+
+`engine.assets.requestUiShaders(variants)` returns a typed `UiShaderWarmup` ticket.
+It uses the same ticket lifecycle, queue, `shaderWarmupEnabled`, headroom,
+memory-pressure and measured compile-cost gates as standard batches and 3D work.
+There is no second scheduler or automatic all-variant compilation. UI and standard
+requests share `maxShaderWarmupTasks`; `maxBatchShaderVariants` also bounds each UI
+ticket's unique descriptions. Disposing a ticket removes its queued registration,
+not context-owned programs.
+
+```haxe
+var requirements = glow.getShaderVariants();
+requirements.push(gx.rendering.UiShaderVariant.distanceField(
+    gx.rendering.TextureBatchMode.MULTI_SAMPLER, 3, "outline", true));
+var shaders = engine.assets.requestUiShaders(requirements);
+// Optional explicit loading work, outside all rendering/capture scopes:
+shaders.prepare(1);
+// Inspect available/unsupported/lastError; reveal when ready, or use a fallback.
+// Dispose when the scene no longer needs this request.
+```
+
+`getShaderVariants()` snapshots the current built-in filter pass graph, including
+single/multi-pass choices and transient composite inputs. It retains neither live
+filters nor textures. Re-request after shader-affecting settings or filter-mode
+changes. SDF requests specify transport, sampler count, effect, SDF/MSDF and
+source-relative sampling; shadow normalizes the last flag on. See GX's
+`docs/rendering/ui-shader-preparation.md` for the contract and custom-filter rules.
+
+Queries remain metadata-only, and unsupported requirements keep `ready=false`.
+Before normal backend initialization `available=false` is not a capability verdict.
+The ticket follows its original runtime's current context/cache: invalidation or
+replacement loses readiness, and retained declared requests can rebuild through
+the same maintenance queue. Explicit `prepare()` remains usable when automatic
+policy is disabled and activates the owning window before compilation. Faulted or
+disposed runtimes cannot prepare. The shared base also prevents faulted standard
+requests from remaining schedulable.
+
+Only declared SDF/filter requirements are scheduled here. Existing standard-batch
+observation/replacement forecasting does not become evidence for unknown UI
+variants. No glyph generation, font layout, filter output, target allocation or
+texture upload is performed by shader preparation. First-use resource and deferred
+driver costs remain possible; Vulkan and arbitrary material preparation are unchanged.
+
+`UiShaderWarmupSmoke` checks request bounds, capability changes, disposal,
+failure/retry, shared registration limits and pacing. `UiShaderWarmupGpuOracle`
+compares full built-in filter pixels before/after preparation and exercises
+generation recovery, one-program maintenance passes, pressure and opt-outs.
+
 `BatchShaderWarmupSmoke` checks exact descriptions, bounds, readiness, context changes,
 safe boundaries, failure/retry and scheduling gates. `BatchShaderWarmupGpuOracle`
 checks real native cache reuse, first-draw pixels, no preparation uploads/draws,
