@@ -19,6 +19,32 @@ import lime.graphics.opengl.GL;
 class BatchShaderWarmupGpuOracle {
 	public static function run(runtime:GraphaxeRuntime):Dynamic {
 		if(runtime.isRenderScopeActive())throw "Batch shader oracle requires a safe boundary";
+		// Cold-program assertions need their own caches and observed-variant history,
+		// not a guessed capacity that a previous host workload may already have used.
+		var previousCurrent=GraphaxeRuntime.current,host:gx._internal.lime.rendering.GLRenderContext=cast runtime.context;
+		var owner=gxe.assets._internal.ResidencyCoordinator.runtimes.get(runtime);
+		var textureObserver=runtime.painter.textureUsageObserver,workObserver=runtime.workObserver;
+		var generation=host.getTextureGeneration(),compilations=host.shaderProgramCompilations;
+		var gl=new gx._internal.lime.rendering.GLRenderContext(lime.app.Application.current.window);
+		var fixture:GraphaxeRuntime=null;
+		function close():Void {
+			if(fixture!=null)fixture.dispose();gl.dispose();
+			GraphaxeRuntime.__setCurrentRuntime(previousCurrent);runtime.invalidateRenderStateCache();
+		}
+		var result:Dynamic;
+		try {
+			fixture=new GraphaxeRuntime(new gx.GraphaxeConfig(96,96),function()return new Sprite(),gl);
+			gl.getMaxBatchTextureSlots();
+			result=runIsolated(fixture);
+		} catch(error:Dynamic) {close();throw error;}
+		close();
+		function check(ok:Bool,label:String):Void {result.assertions++;if(!ok)result.errors.push(label);}
+		check(GraphaxeRuntime.current==previousCurrent,"Isolated fixture restores the current runtime");
+		check(host.getTextureGeneration()==generation && host.shaderProgramCompilations==compilations,"Cold checks do not reset or compile host programs");
+		check(gxe.assets._internal.ResidencyCoordinator.runtimes.get(runtime)==owner && runtime.painter.textureUsageObserver==textureObserver && runtime.workObserver==workObserver,"Isolated fixture retains host coordinator and observers");
+		result.success=result.errors.length==0;return result;
+	}
+	static function runIsolated(runtime:GraphaxeRuntime):Dynamic {
 		var checks=0,errors:Array<String>=[];
 		function check(ok:Bool,label:String):Void {checks++;if(!ok && errors.length<16)errors.push(label);}
 		var context=runtime.context,gl:gx._internal.lime.rendering.GLRenderContext=cast context;
