@@ -44,7 +44,7 @@ class ShaderWarmupRequest<T, C> implements IShaderWarmupRequest
 	}
 	private function containsKey(key:String):Bool return keys.exists(key);
 	private function get_variantCount():Int return variants.length;
-	private function ownerAvailable():Bool return !disposed && (owner == null || (!owner.disposed && !owner.faulted));
+	private function ownerAvailable():Bool return !disposed && (owner == null || (!owner.disposed && !owner.faulted && !owner.contextLost));
 	private function get_available():Bool
 	{
 		if (!ownerAvailable()) return false;

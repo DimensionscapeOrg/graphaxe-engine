@@ -171,6 +171,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	public function warmup(runtime:gx.runtime.GraphaxeRuntime,maxPrograms:Int=1):Bool {
 		if(disposed)throw new gx.errors.StateError("Cannot warm a disposed 3D renderer.");
 		if(runtime==null || maxPrograms<1)throw new gx.errors.ArgumentError("Warmup needs a runtime and a positive program limit.");
+		if(runtime.contextLost)throw new gx.errors.StateError("Cannot warm shaders while the graphics context is lost.");
 		if(runtime.isRenderScopeActive() || (gx.runtime.GraphaxeRuntime.current!=null && gx.runtime.GraphaxeRuntime.current.isRenderScopeActive()))
 			throw new gx.errors.StateError("Warm shaders outside all rendering scopes.");
 		if(runtime.getGPUBackend()!=GPUBackend.OPENGL && runtime.getGPUBackend()!=GPUBackend.WEBGL)
