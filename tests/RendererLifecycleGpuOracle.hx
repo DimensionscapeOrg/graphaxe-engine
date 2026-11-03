@@ -60,17 +60,12 @@ class RendererLifecycleGpuOracle {
 			check(reference.getPixel32(2,2)==0xFF55BB88,"2D sentinel remains intact");
 			var next=draw();samePixels(next);next.dispose();
 			check(renderer.counters.uploadBytes==576,"Warm geometry stays cached");
-			// Explicitly discard the fixture's old GL objects, as a lost context would.
-			for(state in renderer.cpuVariants)if(state!=null)GL.deleteProgram(state.program);
-			for(state in renderer.gpuVariants)if(state!=null)GL.deleteProgram(state.program);
-			for(handle in renderer.gpuVertexHandles)GL.deleteBuffer(handle.buffer);
-			for(handle in renderer.gpuIndexHandles)GL.deleteBuffer(handle.buffer);
-			GL.deleteBuffer(renderer.vertexBuffer);GL.deleteBuffer(renderer.indexBuffer);GL.deleteBuffer(renderer.instanceBuffer);
+			// Live reset notifies external owners before GX invalidates its storage.
 			runtime.invalidateContext();
 			check(signal.getTextureGeneration()!=generation,"Runtime reset advances the same adapter's generation");
 			var lost=new gxe.assets.AssetMemoryCollector();lost.collect(runtime,renderer);
 			check(lost.result.gpuBuffers==0 && lost.result.gpuBufferBytes==0 && lost.result.programs==0,"Inspector excludes stale native generations before the next draw");
-			check(lost.result.sourceCpuBytes==208 && lost.result.stagingCpuBytes>0,"Generation loss does not pretend retained CPU arrays vanished");
+			check(lost.result.stagingCpuBytes>0 && template.vertexData.rawData!=null,"Reset preserves reusable staging arrays and caller-owned source geometry");
 			next=draw();samePixels(next);next.dispose();
 			check(renderer.shaderCompilationCount==7 && renderer.counters.uploadBytes==780,"Reset recompiles only the active instanced variant and uploads fresh geometry despite unchanged revisions");
 			for(index in 0...6)if(renderer.warmup(runtime))break;

@@ -46,6 +46,9 @@ private class EngineContextRestoreTest extends cases.rendering.ContextRestoreWeb
 		Assert.isTrue(rejected, "Warmup tickets cannot touch a lost context");
 		rejected = false;try renderer.warmup(runtime) catch (_:gx.errors.StateError) rejected = true;
 		Assert.isTrue(rejected, "3D warmup cannot touch a lost context");
+		Assert.isFalse(renderer.canWarmShaders(runtime));
+		Assert.isFalse(renderer.hasColdShaders(runtime));
+		Assert.isFalse(renderer.prepareModelShader(runtime,new gxe.rendering.ModelShaderVariant(true,false)),"Explicit model preparation cannot touch a lost context");
 	}
 	override public function checkRestored(runtime:GraphaxeRuntime):Void {
 		restores++;

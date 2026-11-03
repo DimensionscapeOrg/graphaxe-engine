@@ -1,6 +1,8 @@
 package gxe.rendering;
 
 import haxe.ds.ObjectMap;
+import gx.rendering.GLResourceOwner;
+import gx.events.Event;
 import gx.errors.RenderError;
 import gx.gpu.GPUBackend;
 import gx.gpu.GPUContext;
@@ -97,6 +99,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private var resourceRuntime:gx.runtime.GraphaxeRuntime;
 	private var resourceContext:gx.rendering.ITextureGenerationContext;
 	private var resourceGeneration:Int=-1;
+	private var resources=new GLResourceOwner();
 	public var disposed(default,null):Bool=false;
 	/** Successful program compilations over this renderer's lifetime, including warmup. */
 	public var shaderCompilationCount(default,null):Int=0;
@@ -141,7 +144,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	 * Engine owners schedule this automatically; standalone renderers may call it explicitly.
 	 */
 	public function maintainGeometryCache(runtime:gx.runtime.GraphaxeRuntime,now:Float,deadline:Float):Void {
-		if(runtime==null || resourceRuntime!=runtime || disposed)return;
+		if(runtime==null || runtime.contextLost || resourceRuntime!=runtime || disposed)return;
 		if(runtime.isRenderScopeActive())throw new gx.errors.StateError("Retire 3D geometry outside active rendering.");
 		var context=runtime.getTextureGenerationContext();
 		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration)) {
@@ -155,11 +158,11 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private function releaseGeometrySource(source:Dynamic):Void {
 		if(Std.isOfType(source,VertexData)) {
 			var handle=gpuVertexHandles.get(cast source);
-			if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			if(handle!=null && handle.buffer!=null)resources.deleteBuffer(handle.buffer);
 			gpuVertexHandles.remove(cast source);
 		} else {
 			var handle=gpuIndexHandles.get(cast source);
-			if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			if(handle!=null && handle.buffer!=null)resources.deleteBuffer(handle.buffer);
 			gpuIndexHandles.remove(cast source);
 		}
 	}
@@ -192,11 +195,12 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	}
 	@:dox(hide)
 	public function canWarmShaders(runtime:gx.runtime.GraphaxeRuntime):Bool {
-		return !disposed && automaticShaderWarmup && resourceRuntime==runtime && runtime!=null
+		return !disposed && automaticShaderWarmup && resourceRuntime==runtime && runtime!=null && !runtime.contextLost
 			&& (runtime.getGPUBackend()==GPUBackend.OPENGL || runtime.getGPUBackend()==GPUBackend.WEBGL);
 	}
 	@:dox(hide)
 	public function hasColdShaders(runtime:gx.runtime.GraphaxeRuntime):Bool {
+		if(runtime==null || runtime.contextLost)return false;
 		var context=runtime.getTextureGenerationContext();
 		if(context!=resourceContext || (context!=null && context.getTextureGeneration()!=resourceGeneration))return automaticShaderMask!=0;
 		for(key in 0...8)if(automaticShaderMask&(1<<key)!=0) {
@@ -237,7 +241,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if(variant==null || runtime==null)throw new gx.errors.ArgumentError("Model shader preparation needs a runtime and variant.");
 		if(runtime.isRenderScopeActive() || (gx.runtime.GraphaxeRuntime.current!=null && gx.runtime.GraphaxeRuntime.current.isRenderScopeActive()))
 			throw new gx.errors.StateError("Prepare model shaders outside all rendering scopes.");
-		if(disposed || (resourceRuntime!=null && resourceRuntime!=runtime)
+		if(disposed || runtime.contextLost || (resourceRuntime!=null && resourceRuntime!=runtime)
 			|| (@:privateAccess runtime.disposed) || runtime.faulted
 			|| (runtime.getGPUBackend()!=GPUBackend.OPENGL && runtime.getGPUBackend()!=GPUBackend.WEBGL))return false;
 		if(runtime.window!=null)runtime.window.activate();adoptRuntime(runtime);
@@ -268,6 +272,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			if(resourceRuntime==runtime && (resourceContext!=next || resourceGeneration!=generation))forgetResources(true);
 			else releaseResources();
 			resourceRuntime=runtime;resourceContext=next;resourceGeneration=generation;
+			runtime.addEventListener(Event.CONTEXT_LOST,onContextLost);
+			runtime.addEventListener(Event.CONTEXT_INVALIDATING,onContextInvalidating);
 			arrayShadersAvailable=runtime.supportsTextureArrays();
 			instancing=runtime.getGLInstancingContext();
 			canInstance=instancing!=null && instancing.supportsIndexedInstancing() && cast(GL.getParameter(GL.MAX_VERTEX_ATTRIBS),Int)>=13;
@@ -277,6 +283,20 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		gxe.assets._internal.ResidencyCoordinator.observeMemory(runtime,this);
 		geometryResidency.setBudget(gxe.assets._internal.ResidencyCoordinator.budgetGeometry(runtime));
 	}
+	private function onContextLost(event:Event):Void {
+		if(event.target!=resourceRuntime || disposed)return;
+		forgetResources(true);
+		resourceContext=null;resourceGeneration=-1;
+		modelBatchingAvailable=false;modelBatchingCapabilityKnown=false;
+	}
+	private function onContextInvalidating(event:Event):Void {
+		if(event.target!=resourceRuntime || disposed)return;
+		var owner=resourceRuntime;
+		releaseResources();
+		// Keep the CPU staging association for inspection until readoption or
+		// explicit disposal. There are no GPU names or subscriptions left here.
+		resourceRuntime=owner;
+	}
 
 	private function releaseResources():Void {
 		var owner=resourceRuntime;
@@ -285,7 +305,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		var usage=owner!=null ? owner.painter.textureUsageObserver : null;
 		if(Std.isOfType(usage,IModelTextureUsageObserver))
 			(cast usage:IModelTextureUsageObserver).beginModelEvidence(evidenceDomain,false,false,MAX_INSTANCE_RUN);
-		var live=owner!=null && owner.getTextureGenerationContext()==resourceContext
+		var live=owner!=null && !owner.contextLost && owner.getTextureGenerationContext()==resourceContext
 			&& (resourceContext==null || resourceContext.getTextureGeneration()==resourceGeneration)
 			&& (owner.getGPUBackend()==GPUBackend.OPENGL || owner.getGPUBackend()==GPUBackend.WEBGL);
 		var previous=gx.runtime.Window.current,switched=false;
@@ -295,20 +315,33 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			owner.window.activate();switched=true;
 		}
 		try if(live) {
-			for(state in cpuVariants)if(state!=null)GL.deleteProgram(state.program);
-			for(state in gpuVariants)if(state!=null)GL.deleteProgram(state.program);
-			if(vertexBuffer!=null)GL.deleteBuffer(vertexBuffer);
-			if(indexBuffer!=null)GL.deleteBuffer(indexBuffer);
-			if(instanceBuffer!=null)GL.deleteBuffer(instanceBuffer);
-			for(handle in gpuVertexHandles)if(handle.buffer!=null)GL.deleteBuffer(handle.buffer);
-			for(handle in gpuIndexHandles)if(handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
+			resources.dispose();
+			#else
+			for(state in cpuVariants)if(state!=null)resources.deleteProgram(state.program);
+			for(state in gpuVariants)if(state!=null)resources.deleteProgram(state.program);
+			if(vertexBuffer!=null)resources.deleteBuffer(vertexBuffer);
+			if(indexBuffer!=null)resources.deleteBuffer(indexBuffer);
+			if(instanceBuffer!=null)resources.deleteBuffer(instanceBuffer);
+			for(handle in gpuVertexHandles)if(handle.buffer!=null)resources.deleteBuffer(handle.buffer);
+			for(handle in gpuIndexHandles)if(handle.buffer!=null)resources.deleteBuffer(handle.buffer);
+			#end
 			owner.invalidateRenderStateCache();
 		} catch(error:Dynamic) {if(switched)previous.activate();throw error;}
 		if(switched)previous.activate();
-		forgetResources();resourceRuntime=null;resourceContext=null;resourceGeneration=-1;
+		if(owner!=null) {
+			owner.removeEventListener(Event.CONTEXT_LOST,onContextLost);
+			owner.removeEventListener(Event.CONTEXT_INVALIDATING,onContextInvalidating);
+		}
+		forgetResources(!live);resourceRuntime=null;resourceContext=null;resourceGeneration=-1;
 	}
 
 	private function forgetResources(lostGeneration:Bool=false):Void {
+		#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
+		// A proper host notifies at loss. This also disarms old aliases on a
+		// generation-only fallback; late conflicting registrations are rejected.
+		if(lostGeneration)resources.abandon();
+		#end
 		gxe.assets._internal.ResidencyCoordinator.forgetModelShaderEvidence(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetMemory(resourceRuntime,this);
 		gxe.assets._internal.ResidencyCoordinator.forgetShaders(resourceRuntime,this);
@@ -321,6 +354,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		vertexBufferBytes=indexBufferBytes=instanceBufferBytes=0;
 		gpuVertexHandles=new ObjectMap();gpuIndexHandles=new ObjectMap();
 		textureBinding.resolve(null);instancing=null;canInstance=false;
+		modelBatchingAvailable=false;modelBatchingCapabilityKnown=false;
+		cpuAttributesActive=false;
 		arrayShadersAvailable=false;modelShaderObserver=null;
 		opaqueItems.resize(0);transparentItems.resize(0);evidenceTextures.resize(0);
 		directionalLights.resize(0);pointLights.resize(0);spotLights.resize(0);
@@ -367,7 +402,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		if(disposed)throw new gx.errors.StateError("Cannot draw a disposed 3D renderer.");
 		if (view == null || context == null || view.stage3D == null) return;
 		if (context.backend != GPUBackend.OPENGL && context.backend != GPUBackend.WEBGL) return;
-		if(context.runtime==null)return;
+		if(context.runtime==null || context.runtime.contextLost)return;
 		adoptRuntime(context.runtime);
 		var usage=context.runtime.painter.textureUsageObserver;
 		modelShaderObserver=Std.isOfType(usage,IModelShaderUsageObserver) ? cast usage : null;
@@ -817,8 +852,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	}
 
 	private function releaseTransientGeometry(vertex:Basic3DVertexBufferHandle,index:Basic3DIndexBufferHandle):Void {
-		if(vertex!=null && vertex.transient && vertex.buffer!=null){GL.deleteBuffer(vertex.buffer);vertex.buffer=null;}
-		if(index!=null && index.transient && index.buffer!=null){GL.deleteBuffer(index.buffer);index.buffer=null;}
+		if(vertex!=null && vertex.transient && vertex.buffer!=null){resources.deleteBuffer(vertex.buffer);vertex.buffer=null;}
+		if(index!=null && index.transient && index.buffer!=null){resources.deleteBuffer(index.buffer);index.buffer=null;}
 	}
 
 	private function drawGpuHandles(item:View3DRenderItem,context:GPUContext,cameraView:Affine3D,projection:ProjectionParameters,lighting:LightingParameters,
@@ -937,7 +972,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			instanceData[offset++]=item.worldAlpha;instanceData[offset++]=binding.arrayLayer;instanceData[offset++]=binding.clampRegion ? 1 : 0;
 			instanceData[offset++]=binding.source!=null && binding.source.data.premultipliedAlpha ? 1 : 0;
 		}
-		if(instanceBuffer==null)instanceBuffer=GL.createBuffer();
+		if(instanceBuffer==null)instanceBuffer=resources.createBuffer();
 		GL.bindBuffer(GL.ARRAY_BUFFER,instanceBuffer);
 		uploadBuffer(GL.ARRAY_BUFFER,instanceData.subarray(0,floats),GL.DYNAMIC_DRAW);
 		instanceBufferBytes=floats*Float32Array.BYTES_PER_ELEMENT;
@@ -967,8 +1002,8 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	}
 
 	private function ensureCpuBuffers():Void {
-		if(vertexBuffer==null)vertexBuffer=GL.createBuffer();
-		if(indexBuffer==null)indexBuffer=GL.createBuffer();
+		if(vertexBuffer==null)vertexBuffer=resources.createBuffer();
+		if(indexBuffer==null)indexBuffer=resources.createBuffer();
 	}
 
 	private function selectShader(gpu:Bool,array:Bool,instanced:Bool=false):Basic3DShader {
@@ -996,11 +1031,11 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			fragment=compileShader(GL.FRAGMENT_SHADER,fragmentSource);
 			state.program=linkProgram(vertex,fragment);
 		} catch(error:Dynamic) {
-			GL.deleteShader(vertex);if(fragment!=null)GL.deleteShader(fragment);throw error;
+			resources.deleteShader(vertex);if(fragment!=null)resources.deleteShader(fragment);throw error;
 		}
-		GL.deleteShader(vertex);GL.deleteShader(fragment);
+		resources.deleteShader(vertex);resources.deleteShader(fragment);
 		try initializeShaderLocations(state,gpu,instanced)
-		catch(error:Dynamic){GL.deleteProgram(state.program);throw error;}
+		catch(error:Dynamic){resources.deleteProgram(state.program);throw error;}
 		variants[index]=state;shaderCompilationCount++;
 		gxe.assets._internal.ResidencyCoordinator.recordShaderCompilation(resourceRuntime,(gx.utils.TimeTools.nowSeconds()-compileStart)*1000);
 		return state;
@@ -1105,7 +1140,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			if (handle == null)
 			{
 				handle = new Basic3DVertexBufferHandle();
-				handle.buffer = GL.createBuffer();
+				handle.buffer = resources.createBuffer();
 				if(handle.buffer==null)throw new RenderError("Could not allocate 3D vertex buffer.");
 				handle.transient=!retained;
 				if(retained)gpuVertexHandles.set(vertexData, handle);
@@ -1138,7 +1173,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 				if (activeStats != null) activeStats.recordUpload(vertexFloatCount * Float32Array.BYTES_PER_ELEMENT);
 			}
 		} catch(error:Dynamic) {
-			if(retained)geometryResidency.cancel(vertexData);else if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			if(retained)geometryResidency.cancel(vertexData);else if(handle!=null && handle.buffer!=null)resources.deleteBuffer(handle.buffer);
 			throw error;
 		}
 
@@ -1157,7 +1192,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			if (handle == null)
 			{
 				handle = new Basic3DIndexBufferHandle();
-				handle.buffer = GL.createBuffer();
+				handle.buffer = resources.createBuffer();
 				if(handle.buffer==null)throw new RenderError("Could not allocate 3D index buffer.");
 				handle.transient=!retained;
 				if(retained)gpuIndexHandles.set(indexData, handle);
@@ -1190,7 +1225,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 				if (activeStats != null) activeStats.recordUpload(indexData.numIndices * UInt16Array.BYTES_PER_ELEMENT);
 			}
 		} catch(error:Dynamic) {
-			if(retained)geometryResidency.cancel(indexData);else if(handle!=null && handle.buffer!=null)GL.deleteBuffer(handle.buffer);
+			if(retained)geometryResidency.cancel(indexData);else if(handle!=null && handle.buffer!=null)resources.deleteBuffer(handle.buffer);
 			throw error;
 		}
 
@@ -1280,32 +1315,32 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		return value > 0 && (value & (value - 1)) == 0;
 	}
 
-	private static function compileShader(shaderType:Int, source:String):GLShader
+	private function compileShader(shaderType:Int, source:String):GLShader
 	{
-		var shader = GL.createShader(shaderType);
-		GL.shaderSource(shader, source);
-		GL.compileShader(shader);
-		var compiled:Dynamic = GL.getShaderParameter(shader, GL.COMPILE_STATUS);
-		if (compiled == null || compiled == false || compiled == 0)
-		{
-			var log=GL.getShaderInfoLog(shader);GL.deleteShader(shader);
-			throw new RenderError("View3D shader compilation failed: " + log);
-		}
+		var shader = resources.createShader(shaderType);
+		if(shader==null)throw new RenderError("Could not allocate a View3D shader.");
+		try {
+			GL.shaderSource(shader, source);
+			GL.compileShader(shader);
+			var compiled:Dynamic = GL.getShaderParameter(shader, GL.COMPILE_STATUS);
+			if (compiled == null || compiled == false || compiled == 0)
+				throw new RenderError("View3D shader compilation failed: " + GL.getShaderInfoLog(shader));
+		} catch(error:Dynamic) {resources.deleteShader(shader);throw error;}
 		return shader;
 	}
 
-	private static function linkProgram(vertexShader:GLShader, fragmentShader:GLShader):GLProgram
+	private function linkProgram(vertexShader:GLShader, fragmentShader:GLShader):GLProgram
 	{
-		var linkedProgram = GL.createProgram();
-		GL.attachShader(linkedProgram, vertexShader);
-		GL.attachShader(linkedProgram, fragmentShader);
-		GL.linkProgram(linkedProgram);
-		var linked:Dynamic = GL.getProgramParameter(linkedProgram, GL.LINK_STATUS);
-		if (linked == null || linked == false || linked == 0)
-		{
-			var log=GL.getProgramInfoLog(linkedProgram);GL.deleteProgram(linkedProgram);
-			throw new RenderError("View3D program link failed: " + log);
-		}
+		var linkedProgram = resources.createProgram();
+		if(linkedProgram==null)throw new RenderError("Could not allocate a View3D program.");
+		try {
+			GL.attachShader(linkedProgram, vertexShader);
+			GL.attachShader(linkedProgram, fragmentShader);
+			GL.linkProgram(linkedProgram);
+			var linked:Dynamic = GL.getProgramParameter(linkedProgram, GL.LINK_STATUS);
+			if (linked == null || linked == false || linked == 0)
+				throw new RenderError("View3D program link failed: " + GL.getProgramInfoLog(linkedProgram));
+		} catch(error:Dynamic) {resources.deleteProgram(linkedProgram);throw error;}
 		return linkedProgram;
 	}
 
