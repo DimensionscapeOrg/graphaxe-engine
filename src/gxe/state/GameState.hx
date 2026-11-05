@@ -17,6 +17,10 @@ import gxe.utils.CleanupUtil;
  * 2D layer roots, one 3D scene root, state-scoped services, and lifecycle
  * hooks, while the display tree stays in Graphaxe containers.
  *
+ * A state sees the pressed, released and tap edges of `context.input` only for
+ * presses made after it entered or was last resumed: the Enter that switched
+ * to it does not also confirm something in it. Keys still held stay down.
+ *
  * States are intended to act as orchestration boundaries. They should wire and
  * coordinate explicit collaborators such as world controllers, HUD helpers,
  * flows, and cameras, rather than serving as another compile-time member host.
@@ -60,6 +64,10 @@ class GameState extends BaseObject
 	public var context(default, null):GameStateContext;
 	/** `true` after `create()` has run at least once. */
 	public var created(default, null):Bool = false;
+
+	/** The first press this state sees edges of: the input's next press number when it entered or was resumed. */
+	@:allow(gxe.state.GameStateHost)
+	private var __pressFloor:Int = 0;
 	/** Active top-level scene hosted inside this state, or `null`. */
 	public var scene(default, null):GameScene;
 

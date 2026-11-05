@@ -281,9 +281,12 @@ class GameStateHost extends Sprite
 			var state = stateStack[index];
 			if (state != null && state.exists && state.active && !state.destroyed)
 			{
+				var input = inputOf(state);
+				if (input != null) input.__setPressFloor(state.__pressFloor);
 				state.__applyContentCamera2D();
 				state.update(delta);
 				state.__applyContentCamera2D();
+				if (input != null) input.__setPressFloor(0);
 			}
 		}
 
@@ -454,6 +457,8 @@ class GameStateHost extends Sprite
 		detachState(outgoing, next, true);
 		if (next != null)
 		{
+			// The press that closed the state above must not act again in the one below.
+			next.__pressFloor = nextPressSequence(next);
 			next.resume(outgoing);
 		}
 	}
@@ -473,11 +478,24 @@ class GameStateHost extends Sprite
 		}
 	}
 
+	private static inline function inputOf(state:GameState):gxe.input.InputManager
+	{
+		return state.context != null ? state.context.input : null;
+	}
+
+	private static function nextPressSequence(state:GameState):Int
+	{
+		var input = inputOf(state);
+		return input != null ? input.__nextPressSequence() : 0;
+	}
+
 	private function attachState(state:GameState):Void
 	{
 		if (state == null) return;
 
 		state.__attachToHost(this);
+		// Presses made before it entered, the one that switched to it among them, show it no edges.
+		state.__pressFloor = nextPressSequence(state);
 		state.__ensureCreated();
 		stateStack.push(state);
 		contentRoot.addChild(state.contentRoot);

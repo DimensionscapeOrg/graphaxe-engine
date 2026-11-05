@@ -115,6 +115,7 @@ class InputManager extends BaseObject
 	private var attachedWindow:Window = null;
 	private var keyStates:ButtonStateTracker;
 	private var mouseButtonStates:ButtonStateTracker;
+	private var edgeClock:InputEdgeClock;
 	private var gamepads:IntMap<InputGamepadState>;
 	private var joysticks:IntMap<InputJoystickState>;
 	private var pendingMouseWheelX:Float = 0.0;
@@ -133,6 +134,7 @@ class InputManager extends BaseObject
 		super();
 
 		map = new InputMap();
+		edgeClock = new InputEdgeClock();
 		keyStates = new ButtonStateTracker();
 		mouseButtonStates = new ButtonStateTracker();
 		gamepads = new IntMap<InputGamepadState>();
@@ -1037,6 +1039,31 @@ class InputManager extends BaseObject
 	}
 
 	/**
+	 * Hides the pressed, released, tapped and double-tapped edges of every press made so far. Keys and buttons still
+	 * held stay down, and holds and repeats go on. Call it after acting on input in a way that changes screens outside
+	 * a `GameStateHost`, so the next screen does not act on the same press again; the host already hides earlier
+	 * presses from each state it enters or resumes.
+	 */
+	public function consumePresses():Void
+	{
+		edgeClock.consumedBefore = edgeClock.next;
+	}
+
+	/** The number the next press will get; a state entered now sees only presses from this one on. */
+	@:allow(gxe.state.GameStateHost)
+	private function __nextPressSequence():Int
+	{
+		return edgeClock.next;
+	}
+
+	/** While a state updates, presses numbered below `floor` (made before it entered) show no edges. */
+	@:allow(gxe.state.GameStateHost)
+	private function __setPressFloor(floor:Int):Void
+	{
+		edgeClock.floor = floor;
+	}
+
+	/**
 	 * Checks whether a named action is currently held.
 	 *
 	 * @param action Logical action name to query.
@@ -1639,6 +1666,7 @@ class InputManager extends BaseObject
 	private inline function configureTracker(tracker:ButtonStateTracker):Void
 	{
 		if (tracker == null) return;
+		tracker.clock = edgeClock;
 		tracker.tapMaxDuration = tapMaxDuration;
 		tracker.doubleTapMaxGap = doubleTapMaxGap;
 		tracker.holdThreshold = holdThreshold;
@@ -1853,6 +1881,8 @@ private class ButtonStateTracker
 	public var holdThreshold:Float = 0.45;
 	public var repeatDelay:Float = 0.45;
 	public var repeatInterval:Float = 0.08;
+	/** Numbers presses and decides which presses' edges are visible; shared by every tracker of one manager. */
+	public var clock:InputEdgeClock;
 
 	private var states:IntMap<TrackedButtonState>;
 
@@ -1869,6 +1899,7 @@ private class ButtonStateTracker
 		state.down = true;
 		state.downSince = time;
 		state.pendingPressed = true;
+		state.pendingSequence = clock != null ? clock.next++ : 0;
 		state.holdTriggered = false;
 		state.repeatNextTime = time + repeatDelay;
 	}
@@ -1900,6 +1931,7 @@ private class ButtonStateTracker
 	{
 		for (state in states)
 		{
+			if (state.pendingPressed) state.sequence = state.pendingSequence;
 			state.pressed = state.pendingPressed;
 			state.released = state.pendingReleased;
 			state.tapped = state.pendingTapped;
@@ -1947,13 +1979,19 @@ private class ButtonStateTracker
 	public inline function wasPressed(code:Int):Bool
 	{
 		var state = states.get(code);
-		return state != null && state.pressed;
+		return state != null && edge(state, state.pressed);
 	}
 
 	public inline function wasReleased(code:Int):Bool
 	{
 		var state = states.get(code);
-		return state != null && state.released;
+		return state != null && edge(state, state.released);
+	}
+
+	/** An edge of a press the clock hides (made before the updating state entered, or consumed) reads as false. */
+	private inline function edge(state:TrackedButtonState, value:Bool):Bool
+	{
+		return value && (clock == null || clock.visible(state.sequence));
 	}
 
 	public function matches(code:Int, pressType:InputPressType, holdDuration:Float = -1.0):Bool
@@ -1967,13 +2005,13 @@ private class ButtonStateTracker
 			case InputPressType.DOWN:
 				state.down;
 			case InputPressType.PRESSED:
-				state.pressed;
+				edge(state, state.pressed);
 			case InputPressType.RELEASED:
-				state.released;
+				edge(state, state.released);
 			case InputPressType.TAPPED:
-				state.tapped;
+				edge(state, state.tapped);
 			case InputPressType.DOUBLE_TAPPED:
-				state.doubleTapped;
+				edge(state, state.doubleTapped);
 			case InputPressType.HOLD_STARTED:
 				state.holdStarted;
 			case InputPressType.HELD:
@@ -2024,8 +2062,26 @@ private class TrackedButtonState
 	public var holdDuration:Float = 0.0;
 	public var repeatNextTime:Float = -1.0;
 	public var lastTapTime:Float = -1.0;
+	/** The number of the press whose edges are latched, and of the press not latched yet. */
+	public var sequence:Int = 0;
+	public var pendingSequence:Int = 0;
 
 	public function new() {}
+}
+
+/** Numbers presses as they happen; edges of a press numbered below `floor` or `consumedBefore` are hidden. */
+private class InputEdgeClock
+{
+	public var next:Int = 1;
+	public var floor:Int = 0;
+	public var consumedBefore:Int = 0;
+
+	public function new() {}
+
+	public inline function visible(sequence:Int):Bool
+	{
+		return sequence >= floor && sequence >= consumedBefore;
+	}
 }
 
 private class InputGamepadState
