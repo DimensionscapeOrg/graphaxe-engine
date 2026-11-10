@@ -23,8 +23,12 @@ class InputButtonBinding
 	/** Hat index used by `JOYSTICK_HAT` bindings. */
 	public var hat(default, null):Int;
 
-	/** Required hat direction used by `JOYSTICK_HAT` bindings. */
+	/** Required hat direction used by `JOYSTICK_HAT` bindings, or stick direction used by `GAMEPAD_STICK` ones. */
 	public var direction(default, null):Int;
+	/** How far a `GAMEPAD_STICK` binding's stick must be pushed its way to press it, from 0 to 1. */
+	public var pressThreshold(default, null):Float;
+	/** How far back a `GAMEPAD_STICK` binding's stick must come to release it: below `pressThreshold`, so it does not chatter. */
+	public var releaseThreshold(default, null):Float;
 
 	/**
 	 * Creates a button binding.
@@ -36,9 +40,12 @@ class InputButtonBinding
 	 * @param gamepadId Optional specific gamepad id.
 	 * @param joystickId Optional specific joystick id.
 	 * @param hat Optional hat index.
-	 * @param direction Optional hat direction.
+	 * @param direction Optional hat or stick direction.
+	 * @param pressThreshold Stick press threshold for `GAMEPAD_STICK` bindings.
+	 * @param releaseThreshold Stick release threshold for `GAMEPAD_STICK` bindings.
 	 */
-	public function new(kind:InputButtonBindingKind, code:Int, ?gamepadId:Int, ?joystickId:Int, hat:Int = -1, direction:Int = InputHatDirection.CENTER)
+	public function new(kind:InputButtonBindingKind, code:Int, ?gamepadId:Int, ?joystickId:Int, hat:Int = -1, direction:Int = InputHatDirection.CENTER,
+			pressThreshold:Float = 0.0, releaseThreshold:Float = 0.0)
 	{
 		this.kind = kind;
 		this.code = code;
@@ -46,6 +53,8 @@ class InputButtonBinding
 		this.joystickId = joystickId;
 		this.hat = hat;
 		this.direction = direction;
+		this.pressThreshold = pressThreshold;
+		this.releaseThreshold = releaseThreshold < pressThreshold ? releaseThreshold : pressThreshold;
 	}
 
 	/**
@@ -108,6 +117,25 @@ class InputButtonBinding
 	}
 
 	/**
+	 * Creates a binding for a gamepad stick pushed one way, as a button: like `LEFT_STICK_DIGITAL_UP`. It is
+	 * pressed when the stick's push that way reaches `pressThreshold` and released when it falls back below
+	 * `releaseThreshold`, with the time of the axis event, so actions see press and release edges, taps and hold times
+	 * from a flick as they do from a button. A diagonal direction needs both of its components past the thresholds.
+	 *
+	 * @param stick Which stick.
+	 * @param direction `UP`, `DOWN`, `LEFT`, `RIGHT` or a diagonal.
+	 * @param pressThreshold Push, from 0 to 1, that presses it.
+	 * @param releaseThreshold Push below which it releases; kept at or below `pressThreshold`.
+	 * @param gamepadId Optional specific gamepad id to require.
+	 * @return New gamepad stick binding.
+	 */
+	public static inline function gamepadStick(stick:InputGamepadStick, direction:InputHatDirection, pressThreshold:Float = 0.5,
+			releaseThreshold:Float = 0.35, ?gamepadId:Int):InputButtonBinding
+	{
+		return new InputButtonBinding(InputButtonBindingKind.GAMEPAD_STICK, stick, gamepadId, null, -1, direction, pressThreshold, releaseThreshold);
+	}
+
+	/**
 	 * Checks whether another binding has the same value semantics.
 	 *
 	 * @param other Binding to compare against.
@@ -121,6 +149,8 @@ class InputButtonBinding
 			&& gamepadId == other.gamepadId
 			&& joystickId == other.joystickId
 			&& hat == other.hat
-			&& direction == other.direction;
+			&& direction == other.direction
+			&& pressThreshold == other.pressThreshold
+			&& releaseThreshold == other.releaseThreshold;
 	}
 }

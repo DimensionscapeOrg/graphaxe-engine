@@ -117,6 +117,9 @@ class InputManager extends BaseObject
 	private var mouseButtonStates:ButtonStateTracker;
 	private var edgeClock:InputEdgeClock;
 	private var gamepads:IntMap<InputGamepadState>;
+	/** Stick directions bound as buttons, each a virtual button code on every gamepad's `stickButtons`. */
+	private var stickDirections:Array<InputStickDirection> = [];
+	private var stickDirectionCodes:Map<String, Int> = new Map();
 	private var joysticks:IntMap<InputJoystickState>;
 	private var pendingMouseWheelX:Float = 0.0;
 	private var pendingMouseWheelY:Float = 0.0;
@@ -255,6 +258,8 @@ class InputManager extends BaseObject
 	 */
 	public function setActionBindings(action:String, bindings:Array<InputButtonBinding>):Void
 	{
+		if (bindings != null) for (binding in bindings)
+			if (binding != null && binding.kind == InputButtonBindingKind.GAMEPAD_STICK) stickDirectionCode(binding);
 		map.setActionBindings(action, bindings);
 	}
 
@@ -281,6 +286,8 @@ class InputManager extends BaseObject
 	 */
 	public function bindAction(action:String, binding:InputButtonBinding):InputButtonBinding
 	{
+		// Stick directions are followed from the moment they are bound, so the first flick has its edge
+		if (binding != null && binding.kind == InputButtonBindingKind.GAMEPAD_STICK) stickDirectionCode(binding);
 		return map.bindAction(action, binding);
 	}
 
@@ -321,6 +328,23 @@ class InputManager extends BaseObject
 	public function bindGamepadAction(action:String, button:Int, ?gamepadId:Int):InputButtonBinding
 	{
 		return bindAction(action, InputButtonBinding.gamepad(button, gamepadId));
+	}
+
+	/**
+	 * Convenience helper that binds a gamepad stick pushed one way to an action, as `InputButtonBinding.gamepadStick`.
+	 *
+	 * @param action Logical action name.
+	 * @param stick Which stick.
+	 * @param direction Direction the stick is pushed.
+	 * @param pressThreshold Push, from 0 to 1, that presses it.
+	 * @param releaseThreshold Push below which it releases.
+	 * @param gamepadId Optional specific gamepad id to require.
+	 * @return Newly created binding.
+	 */
+	public function bindGamepadStickAction(action:String, stick:InputGamepadStick, direction:InputHatDirection, pressThreshold:Float = 0.5,
+			releaseThreshold:Float = 0.35, ?gamepadId:Int):InputButtonBinding
+	{
+		return bindAction(action, InputButtonBinding.gamepadStick(stick, direction, pressThreshold, releaseThreshold, gamepadId));
 	}
 
 	/**
@@ -1233,6 +1257,9 @@ class InputManager extends BaseObject
 				matchesJoystickButtonPress(binding.code, pressType, binding.joystickId, holdDuration);
 			case InputButtonBindingKind.JOYSTICK_HAT:
 				matchesJoystickHatPress(binding.hat, cast binding.direction, pressType, binding.joystickId, holdDuration);
+			case InputButtonBindingKind.GAMEPAD_STICK:
+				var code = stickDirectionCode(binding);
+				gamepadButtonQuery(code, binding.gamepadId, state -> state.stickButtons.matches(code, pressType, holdDuration));
 		};
 	}
 
@@ -1258,6 +1285,8 @@ class InputManager extends BaseObject
 				getJoystickButtonHoldDuration(binding.code, binding.joystickId);
 			case InputButtonBindingKind.JOYSTICK_HAT:
 				getJoystickHatHoldDuration(binding.hat, cast binding.direction, binding.joystickId);
+			case InputButtonBindingKind.GAMEPAD_STICK:
+				getStickDirectionHoldDuration(stickDirectionCode(binding), binding.gamepadId);
 		};
 	}
 
@@ -1399,6 +1428,7 @@ class InputManager extends BaseObject
 		for (gamepad in gamepads)
 		{
 			configureTracker(gamepad.buttons);
+			configureTracker(gamepad.stickButtons);
 			gamepad.advanceFrame(elapsedTime);
 		}
 
@@ -1467,6 +1497,58 @@ class InputManager extends BaseObject
 		for (state in joysticks)
 		{
 			var duration = state.hatButtons.getHoldDuration(code);
+			if (duration > strongest) strongest = duration;
+		}
+		return strongest;
+	}
+
+	/**
+	 * The virtual button that follows `binding`'s stick direction, one per distinct stick, direction and thresholds,
+	 * set up the first time it is seen. Its state starts from where the stick already is.
+	 */
+	private function stickDirectionCode(binding:InputButtonBinding):Int
+	{
+		var key = binding.code + ":" + binding.direction + ":" + binding.pressThreshold + ":" + binding.releaseThreshold;
+		var code = stickDirectionCodes.get(key);
+		if (code != null) return code;
+		var direction = new InputStickDirection(stickDirections.length, cast binding.code, cast binding.direction, binding.pressThreshold,
+			binding.releaseThreshold);
+		stickDirections.push(direction);
+		stickDirectionCodes.set(key, direction.code);
+		for (state in gamepads) followStick(state, direction);
+		return direction.code;
+	}
+
+	/** Presses or releases `direction`'s virtual button on `state` for where its stick is now, at the current time. */
+	private function followStick(state:InputGamepadState, direction:InputStickDirection):Void
+	{
+		var push = direction.push(state.getAxis(direction.stick.xAxis), state.getAxis(direction.stick.yAxis));
+		var held = state.stickHeld.get(direction.code) == true;
+		if (!held && push >= direction.pressThreshold && push > 0.0)
+		{
+			configureTracker(state.stickButtons);
+			state.stickButtons.markDown(direction.code, elapsedTime);
+			state.stickHeld.set(direction.code, true);
+		}
+		else if (held && push < direction.releaseThreshold)
+		{
+			configureTracker(state.stickButtons);
+			state.stickButtons.markUp(direction.code, elapsedTime);
+			state.stickHeld.set(direction.code, false);
+		}
+	}
+
+	private function getStickDirectionHoldDuration(code:Int, gamepadId:Null<Int>):Float
+	{
+		if (gamepadId != null)
+		{
+			var state = gamepads.get(gamepadId);
+			return state != null ? state.stickButtons.getHoldDuration(code) : 0.0;
+		}
+		var strongest = 0.0;
+		for (state in gamepads)
+		{
+			var duration = state.stickButtons.getHoldDuration(code);
 			if (duration > strongest) strongest = duration;
 		}
 		return strongest;
@@ -1691,6 +1773,7 @@ class InputManager extends BaseObject
 		{
 			state = new InputGamepadState(gamepadId, guid, name);
 			configureTracker(state.buttons);
+			configureTracker(state.stickButtons);
 			gamepads.set(gamepadId, state);
 		}
 		else
@@ -1797,6 +1880,8 @@ class InputManager extends BaseObject
 		var gamepadEvent:GamepadEvent = cast event;
 		var state = ensureGamepadState(gamepadEvent.gamepadId, gamepadEvent.guid, gamepadEvent.gamepadName);
 		state.setAxis(gamepadEvent.axis, gamepadEvent.value);
+		for (direction in stickDirections)
+			if (gamepadEvent.axis == direction.stick.xAxis || gamepadEvent.axis == direction.stick.yAxis) followStick(state, direction);
 		lastActiveGamepadId = gamepadEvent.gamepadId;
 	}
 
@@ -2090,6 +2175,10 @@ private class InputGamepadState
 	public var guid:String;
 	public var name:String;
 	public var buttons(default, null):ButtonStateTracker;
+	/** Virtual buttons for stick directions, by `InputStickDirection.code`. */
+	public var stickButtons(default, null):ButtonStateTracker;
+	/** Which stick directions are held, with their thresholds' hysteresis. */
+	public var stickHeld(default, null):IntMap<Bool>;
 
 	private var axes:IntMap<Float>;
 
@@ -2099,12 +2188,15 @@ private class InputGamepadState
 		this.guid = guid;
 		this.name = name;
 		buttons = new ButtonStateTracker();
+		stickButtons = new ButtonStateTracker();
+		stickHeld = new IntMap<Bool>();
 		axes = new IntMap<Float>();
 	}
 
 	public function advanceFrame(time:Float):Void
 	{
 		buttons.advanceFrame(time);
+		stickButtons.advanceFrame(time);
 	}
 
 	public function setAxis(axis:Int, value:Float):Void
@@ -2120,7 +2212,37 @@ private class InputGamepadState
 	public function clearInputState():Void
 	{
 		buttons.clear();
+		stickButtons.clear();
+		stickHeld = new IntMap<Bool>();
 		axes = new IntMap<Float>();
+	}
+}
+
+/** One stick direction bound as a button, with its thresholds. */
+private class InputStickDirection
+{
+	public var code(default, null):Int;
+	public var stick(default, null):InputGamepadStick;
+	public var direction(default, null):InputHatDirection;
+	public var pressThreshold(default, null):Float;
+	public var releaseThreshold(default, null):Float;
+
+	public function new(code:Int, stick:InputGamepadStick, direction:InputHatDirection, pressThreshold:Float, releaseThreshold:Float)
+	{
+		this.code = code;
+		this.stick = stick;
+		this.direction = direction;
+		this.pressThreshold = pressThreshold;
+		this.releaseThreshold = releaseThreshold;
+	}
+
+	/** How far the stick at `x`, `y` is pushed this way: for a diagonal, the lesser of its two components. */
+	public function push(x:Float, y:Float):Float
+	{
+		var horizontal = InputHatDirection.includes(direction, RIGHT) ? x : (InputHatDirection.includes(direction, LEFT) ? -x : Math.POSITIVE_INFINITY);
+		var vertical = InputHatDirection.includes(direction, DOWN) ? y : (InputHatDirection.includes(direction, UP) ? -y : Math.POSITIVE_INFINITY);
+		var push = Math.min(horizontal, vertical);
+		return push == Math.POSITIVE_INFINITY ? 0.0 : push;
 	}
 }
 

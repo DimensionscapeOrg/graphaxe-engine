@@ -19,4 +19,6 @@ enum abstract InputButtonBindingKind(String) from String to String
 
 	/** Joystick hat direction binding. */
 	var JOYSTICK_HAT = "joystickHat";
+	/** A gamepad stick pushed one way, past a threshold: see `InputButtonBinding.gamepadStick`. */
+	var GAMEPAD_STICK = "gamepadStick";
 }
