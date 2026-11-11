@@ -313,6 +313,14 @@ private class SmokeState extends GameState
 	{
 		resizeCount++;
 	}
+
+	public var hadContextOnDestroy:Bool = false;
+
+	override public function destroy():Void
+	{
+		hadContextOnDestroy = context != null;
+		super.destroy();
+	}
 }
 
 private class SmokeStateService extends BaseObject
@@ -800,6 +808,11 @@ class Smoke
 			|| transitionHost.transitionRoot.numChildren != 0 || stateB.contentRoot.parent != transitionHost.contentRoot)
 		{
 			throw "State transition completion smoke failure.";
+		}
+		// A replaced state is destroyed while it can still reach its context, then unlinked
+		if (!stateA.hadContextOnDestroy || stateA.context != null || stateA.host != null)
+		{
+			throw "State destroy context smoke failure.";
 		}
 
 		var entryEngine = new Engine();

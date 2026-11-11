@@ -212,8 +212,9 @@ class GameStateHost extends Sprite
 		var outgoing = transition;
 		transition = null;
 		outgoing.root.removeFromParent();
-		outgoing.__detachFromHost();
+		// Destroyed while still attached, so its destroy() can reach the context it is releasing from
 		outgoing.destroy();
+		outgoing.__detachFromHost();
 	}
 
 	/**
@@ -538,12 +539,12 @@ class GameStateHost extends Sprite
 		{
 			scene3D.removeFromParent();
 		}
-		state.__detachFromHost();
-
+		// Destroyed while still attached, so an override's destroy() can reach the context it is releasing from
 		if (allowDestroy && state.destroyOnExit)
 		{
 			state.destroy();
 		}
+		state.__detachFromHost();
 	}
 
 	private function playTransitionInternal(nextTransition:GameStateTransition, fromState:GameState, toState:GameState):Void
