@@ -24,7 +24,7 @@ class GameStateContext
 	public var width(get, never):Float;
 	/** Stage height in logical Graphaxe units, or `0` when unavailable. */
 	public var height(get, never):Float;
-	/** Current runtime, or `null` when the host is detached. */
+	/** Current runtime, or `null` when the host is detached (except while the host is disposed: the runtime it was on). */
 	public var runtime(get, never):GraphaxeRuntime;
 	/** Current stage, or `null` when the host is detached. */
 	public var stage(get, never):Stage;
@@ -198,7 +198,7 @@ class GameStateContext
 
 	private inline function get_runtime():GraphaxeRuntime
 	{
-		return stage != null ? stage.graphaxeRuntime : null;
+		return stage != null ? stage.graphaxeRuntime : host != null ? host.disposingRuntime : null;
 	}
 
 	private inline function get_stage():Stage

@@ -54,6 +54,14 @@ class GameStateHost extends Sprite
 	private var updating:Bool = false;
 	private var queuedChanges:Array<GameStateHostChange>;
 	private var underlayRootValue:Sprite;
+	/** Runtime of the stage this host was last added to. */
+	private var lastRuntime:gx.runtime.GraphaxeRuntime;
+	/**
+	 * While `dispose()` runs: the runtime this host was last on. A parent disposing its children (as the runtime does
+	 * on window close) takes each off the stage first, and the states destroyed here still release into that runtime.
+	 */
+	@:allow(gxe.state.GameStateContext)
+	private var disposingRuntime(default, null):gx.runtime.GraphaxeRuntime;
 	private var overlayRootValue:Sprite;
 	private var hudRootValue:Sprite;
 
@@ -318,9 +326,12 @@ class GameStateHost extends Sprite
 			stage.removeEventListener(ResizeEvent.RESIZE, onStageResize);
 			removeEventListener(Event.ENTER_FRAME, onEnterFrame);
 		}
+		disposingRuntime = stage != null ? stage.graphaxeRuntime : lastRuntime;
 		stopTransition();
 		clearStates();
 		flushQueuedChanges();
+		disposingRuntime = null;
+		lastRuntime = null;
 		underlayRootValue = null;
 		overlayRootValue = null;
 		hudRootValue = null;
@@ -634,6 +645,7 @@ class GameStateHost extends Sprite
 
 	private function onAddedToStage(_:Event):Void
 	{
+		lastRuntime = stage != null ? stage.graphaxeRuntime : null;
 		if (autoUpdate) addEventListener(Event.ENTER_FRAME, onEnterFrame);
 		if (autoResize && stage != null) stage.addEventListener(ResizeEvent.RESIZE, onStageResize);
 		if (stage != null) resize(stage.stageWidth, stage.stageHeight);
