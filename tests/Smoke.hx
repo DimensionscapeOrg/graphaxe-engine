@@ -459,7 +459,9 @@ class Smoke
 		{
 			throw "Member naming smoke failure.";
 		}
-		if (gameObject.model.x != 10.0 || gameObject.model.y != 20.0 || gameObject.model.z != 30.0
+		// Motion applies acceleration to velocity before moving: 0.5 s at 100 takes x from 10 to 35 (velocity 50, moved 25),
+		// as the angular motion turns the model before it's read
+		if (gameObject.model.x != 35.0 || gameObject.model.y != 20.0 || gameObject.model.z != 30.0
 			|| gameObject.model.rotationZ == 0.0
 			|| gameObject.model.scaleX != 32.0 || gameObject.model.scaleY != 48.0 || gameObject.model.scaleZ != 12.0
 			|| gameObject.model.alpha != 0.5 || !gameObject.model.visible
