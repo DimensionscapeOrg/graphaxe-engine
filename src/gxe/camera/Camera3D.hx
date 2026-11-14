@@ -69,6 +69,21 @@ class Camera3D
 	}
 
 	/**
+	 * Whether `other` holds the same camera state as this one (everything `copyFrom` copies).
+	 *
+	 * @param other Camera to compare with.
+	 * @return True when copying `other` would change nothing.
+	 */
+	public function equals(other:Camera3D):Bool
+	{
+		if (other == null) return false;
+		return fieldOfView == other.fieldOfView && far == other.far && near == other.near
+			&& position.x == other.position.x && position.y == other.position.y && position.z == other.position.z
+			&& rotation.x == other.rotation.x && rotation.y == other.rotation.y && rotation.z == other.rotation.z
+			&& scale.x == other.scale.x && scale.y == other.scale.y && scale.z == other.scale.z;
+	}
+
+	/**
 	 * Sets all position axes at once.
 	 *
 	 * @param x New world-space X position.

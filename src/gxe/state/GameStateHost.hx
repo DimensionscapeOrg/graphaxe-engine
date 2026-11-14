@@ -377,6 +377,7 @@ class GameStateHost extends Sprite
 	{
 		if (applyingChanges) return;
 		applyingChanges = true;
+		var stackChanged = queuedChanges.length > 0;
 
 		while (queuedChanges.length > 0)
 		{
@@ -396,7 +397,7 @@ class GameStateHost extends Sprite
 			}
 		}
 
-		refreshStateVisibility();
+		refreshStateVisibility(stackChanged);
 		syncActive3DCamera();
 		applyingChanges = false;
 	}
@@ -575,9 +576,15 @@ class GameStateHost extends Sprite
 		transition.start(fromState, toState);
 	}
 
-	private function refreshStateVisibility():Void
+	/**
+		Shows the states from the lowest visible one up and hides the rest. With `stackChanged` false (after a frame's
+		update with no state changes) the 3D view is invalidated only when a 3D scene's visibility changed, as an
+		invalidation every frame means no frame is ever skipped (GraphaxeRuntime.skipUnchangedFrames).
+	**/
+	private function refreshStateVisibility(stackChanged:Bool = true):Void
 	{
 		var lowestVisibleIndex = getLowestVisibleIndex();
+		var scene3DChanged = stackChanged;
 		for (index in 0...stateStack.length)
 		{
 			var state = stateStack[index];
@@ -592,10 +599,14 @@ class GameStateHost extends Sprite
 				if (state.contentRoot != null) state.contentRoot.visible = visible;
 				if (overlay != null) overlay.visible = visible;
 				if (hud != null) hud.visible = visible;
-				if (scene3D != null) scene3D.visible = visible;
+				if (scene3D != null && scene3D.visible != visible)
+				{
+					scene3D.visible = visible;
+					scene3DChanged = true;
+				}
 			}
 		}
-		if (view3D != null) view3D.invalidateScene();
+		if (view3D != null && scene3DChanged) view3D.invalidateScene();
 	}
 
 	private function syncActive3DCamera():Void
@@ -603,6 +614,9 @@ class GameStateHost extends Sprite
 		if (view3D == null || view3D.camera == null) return;
 		var activeState = currentState;
 		if (activeState == null || activeState.camera3D == null) return;
+		// Runs every frame: a camera that hasn't moved mustn't mark the stage changed, or no frame is ever skipped
+		// (GraphaxeRuntime.skipUnchangedFrames)
+		if (view3D.camera.equals(activeState.camera3D)) return;
 		view3D.camera.copyFrom(activeState.camera3D);
 		view3D.invalidateScene();
 	}
