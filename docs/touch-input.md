@@ -14,7 +14,8 @@ manager connects to *virtual* buttons and axes, and code can press the same virt
 | `InputManager.connectDPad`, `connectButton`, `connectStick` | Graphaxe Engine | They turn a control's state into virtual buttons and axes. |
 
 Graphaxe already delivers every touch as its own pointer in `PointerEvent.POINTER`, held by the object it began on
-until it lifts. Touches are not turned into mouse events, so several touches stay several.
+until it lifts. On the web and on Android, Lime also sends the first touch as the mouse, so it arrives as two
+pointers. The controls act on it once, but an action bound to the mouse (`bindMouseAction`) fires on it too.
 
 ## The controls
 
@@ -106,6 +107,9 @@ Presses take effect at the next `update()`, like key events.
 
 `samples/touchcontrols`: a D-pad, a stick and two buttons; the arrow keys and
 W, A, S, D, J, K drive the same actions.
+
+The sample has been driven by several fingers at once on an Android emulator (API 30), upright and on its side, and
+by synthetic touches in a desktop browser. It has not been on a phone.
 
 ## Not covered
 
