@@ -31,4 +31,7 @@ enum abstract InputAxisBindingKind(String) from String to String
 
 	/** Vertical mouse-wheel binding. */
 	var MOUSE_WHEEL_Y = "mouseWheelY";
+
+	/** A named virtual axis that code sets (`InputManager.setVirtualAxis`), or a connected on-screen stick or pad. */
+	var VIRTUAL = "virtual";
 }

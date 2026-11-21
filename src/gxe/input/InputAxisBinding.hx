@@ -35,6 +35,9 @@ class InputAxisBinding
 	/** Hat index used by joystick hat axis bindings. */
 	public var hat(default, null):Int;
 
+	/** Name of the virtual axis a `VIRTUAL` binding reads, or `null`. */
+	public var name(default, null):String;
+
 	/**
 	 * Creates an axis binding.
 	 *
@@ -49,10 +52,12 @@ class InputAxisBinding
 	 * @param gamepadId Optional specific gamepad id.
 	 * @param joystickId Optional specific joystick id.
 	 * @param hat Optional hat index.
+	 * @param name Virtual axis name for `VIRTUAL` bindings.
 	 */
 	public function new(kind:InputAxisBindingKind, code:Int = -1, ?negative:InputButtonBinding, ?positive:InputButtonBinding, scale:Float = 1.0, deadzone:Float = -1.0,
-			?gamepadId:Int, ?joystickId:Int, hat:Int = -1)
+			?gamepadId:Int, ?joystickId:Int, hat:Int = -1, ?name:String)
 	{
+		this.name = name;
 		this.kind = kind;
 		this.code = code;
 		this.negative = negative;
@@ -189,6 +194,20 @@ class InputAxisBinding
 	}
 
 	/**
+	 * Creates a binding for a named virtual axis. Code sets it with `InputManager.setVirtualAxis`, and on-screen
+	 * controls connected to the manager set theirs: a `VirtualStick` or `VirtualDPad` connected as `"pad"` sets
+	 * `"pad.x"` and `"pad.y"`, from -1 to 1, down positive.
+	 *
+	 * @param name Virtual axis name.
+	 * @param scale Value multiplier.
+	 * @return New virtual axis binding.
+	 */
+	public static inline function virtual(name:String, scale:Float = 1.0):InputAxisBinding
+	{
+		return new InputAxisBinding(InputAxisBindingKind.VIRTUAL, -1, null, null, scale, -1.0, null, null, -1, name);
+	}
+
+	/**
 	 * Checks whether another binding has the same value semantics.
 	 *
 	 * @param other Binding to compare against.
@@ -203,7 +222,8 @@ class InputAxisBinding
 			|| deadzone != other.deadzone
 			|| gamepadId != other.gamepadId
 			|| joystickId != other.joystickId
-			|| hat != other.hat)
+			|| hat != other.hat
+			|| name != other.name)
 		{
 			return false;
 		}

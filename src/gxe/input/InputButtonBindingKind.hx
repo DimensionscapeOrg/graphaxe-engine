@@ -21,4 +21,9 @@ enum abstract InputButtonBindingKind(String) from String to String
 	var JOYSTICK_HAT = "joystickHat";
 	/** A gamepad stick pushed one way, past a threshold: see `InputButtonBinding.gamepadStick`. */
 	var GAMEPAD_STICK = "gamepadStick";
+	/**
+	 * A named virtual button that code presses and releases (`InputManager.pressVirtual`), or an on-screen control
+	 * connected to the manager presses: see `InputButtonBinding.virtual`.
+	 */
+	var VIRTUAL = "virtual";
 }

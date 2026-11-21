@@ -8,6 +8,11 @@ import gx.events.JoystickEvent;
 import gx.events.KeyboardEvent;
 import gx.events.MouseEvent;
 import gx.runtime.Window;
+import gx.ui.VirtualButton;
+import gx.ui.VirtualControl;
+import gx.ui.VirtualDPad;
+import gx.ui.VirtualDPadDirection;
+import gx.ui.VirtualStick;
 import gxe.BaseObject;
 import gxe.game.GameApplication;
 import gxe.input.InputAxisBinding;
@@ -33,6 +38,13 @@ import gxe.input.InputPressType;
  * Keyboard and mouse input are sourced from the active `Stage`, so normal
  * Graphaxe focus and event propagation rules still apply. Gamepad and joystick
  * input are sourced from the active host `Window`.
+ *
+ * Touch reaches actions through on-screen controls (`gx.ui.VirtualButton`,
+ * `VirtualDPad`, `VirtualStick`) connected with `connectButton`, `connectDPad`
+ * and `connectStick`: they press named virtual buttons and set named virtual
+ * axes, which actions and axes bind with `InputButtonBinding.virtual` and
+ * `InputAxisBinding.virtual`. Code can press the same virtual buttons
+ * (`pressVirtual`) or an action itself (`pressAction`).
  *
  * @example
  * ```haxe
@@ -126,6 +138,16 @@ class InputManager extends BaseObject
 	private var previousMouseX:Float = 0.0;
 	private var previousMouseY:Float = 0.0;
 	private var mousePositionInitialized:Bool = false;
+	/** Virtual buttons by code; `virtualCodes` numbers their names. */
+	private var virtualButtons:ButtonStateTracker;
+	private var virtualCodes:Map<String, Int> = new Map();
+	private var virtualAxes:Map<String, Float> = new Map();
+	/** Actions pressed by code (`pressAction`), by code; `actionCodes` numbers the action names. */
+	private var actionPresses:ButtonStateTracker;
+	private var actionCodes:Map<String, Int> = new Map();
+	private var connections:Array<VirtualConnection> = [];
+	private var nextVirtualCode:Int = 0;
+	private var nextActionCode:Int = 0;
 
 	/**
 	 * Creates an input manager with no bindings and no attached runtime host.
@@ -143,8 +165,12 @@ class InputManager extends BaseObject
 		gamepads = new IntMap<InputGamepadState>();
 		joysticks = new IntMap<InputJoystickState>();
 
+		virtualButtons = new ButtonStateTracker();
+		actionPresses = new ButtonStateTracker();
 		configureTracker(keyStates);
 		configureTracker(mouseButtonStates);
+		configureTracker(virtualButtons);
+		configureTracker(actionPresses);
 
 		if (application != null)
 		{
@@ -1063,6 +1089,231 @@ class InputManager extends BaseObject
 	}
 
 	/**
+	 * Binds a named virtual button to an action: `bindAction(action, InputButtonBinding.virtual(name))`.
+	 *
+	 * @param action Logical action name.
+	 * @param name Virtual button name, such as `"attack"` or `"pad.up"`.
+	 * @return Newly created binding.
+	 */
+	public function bindVirtualAction(action:String, name:String):InputButtonBinding
+	{
+		return bindAction(action, InputButtonBinding.virtual(name));
+	}
+
+	/**
+	 * Binds a named virtual axis to an axis: `bindAxis(axis, InputAxisBinding.virtual(name, scale))`.
+	 *
+	 * @param axis Logical axis name.
+	 * @param name Virtual axis name, such as `"pad.x"`.
+	 * @param scale Value multiplier.
+	 * @return Newly created binding.
+	 */
+	public function bindVirtualAxis(axis:String, name:String, scale:Float = 1.0):InputAxisBinding
+	{
+		return bindAxis(axis, InputAxisBinding.virtual(name, scale));
+	}
+
+	/**
+	 * Presses a named virtual button, now. Actions bound to it with `InputButtonBinding.virtual(name)` see the press
+	 * on the next `update()`, with the same edges, taps, holds and repeats a key has. Pressing it again while it is
+	 * down does nothing.
+	 *
+	 * @param name Virtual button name.
+	 */
+	public function pressVirtual(name:String):Void
+	{
+		if (destroyed || name == null) return;
+		configureTracker(virtualButtons);
+		virtualButtons.markDown(virtualCode(name), elapsedTime);
+	}
+
+	/**
+	 * Releases a named virtual button, now.
+	 *
+	 * @param name Virtual button name.
+	 */
+	public function releaseVirtual(name:String):Void
+	{
+		if (destroyed || name == null) return;
+		var code = virtualCodes.get(name);
+		if (code == null) return;
+		configureTracker(virtualButtons);
+		virtualButtons.markUp(code, elapsedTime);
+	}
+
+	/**
+	 * Whether a named virtual button is down.
+	 *
+	 * @param name Virtual button name.
+	 * @return `true` while it is pressed.
+	 */
+	public function isVirtualDown(name:String):Bool
+	{
+		var code = name != null ? virtualCodes.get(name) : null;
+		return code != null && virtualButtons.isDown(code);
+	}
+
+	/**
+	 * Sets a named virtual axis. Axes bound to it with `InputAxisBinding.virtual(name)` read this value, times their
+	 * scale, until it is set again; it is not cleared each frame.
+	 *
+	 * @param name Virtual axis name.
+	 * @param value The value, usually from -1 to 1.
+	 */
+	public function setVirtualAxis(name:String, value:Float):Void
+	{
+		if (destroyed || name == null) return;
+		if (value == 0.0) virtualAxes.remove(name);
+		else virtualAxes.set(name, value);
+	}
+
+	/**
+	 * The value of a named virtual axis.
+	 *
+	 * @param name Virtual axis name.
+	 * @return Its value, or `0.0` when it was never set.
+	 */
+	public function getVirtualAxis(name:String):Float
+	{
+		var value = name != null ? virtualAxes.get(name) : null;
+		return value != null ? value : 0.0;
+	}
+
+	/**
+	 * Presses an action from code, with no binding: the action is down, as if one of its bindings were, until
+	 * `releaseAction`. It has the same edges, taps, holds and repeats, seen on the next `update()`.
+	 *
+	 * @param action Logical action name.
+	 */
+	public function pressAction(action:String):Void
+	{
+		if (destroyed || action == null) return;
+		var code = actionCodes.get(action);
+		if (code == null)
+		{
+			code = nextActionCode++;
+			actionCodes.set(action, code);
+		}
+		configureTracker(actionPresses);
+		actionPresses.markDown(code, elapsedTime);
+	}
+
+	/**
+	 * Releases an action pressed with `pressAction`. Its bindings are not affected.
+	 *
+	 * @param action Logical action name.
+	 */
+	public function releaseAction(action:String):Void
+	{
+		if (destroyed || action == null) return;
+		var code = actionCodes.get(action);
+		if (code == null) return;
+		configureTracker(actionPresses);
+		actionPresses.markUp(code, elapsedTime);
+	}
+
+	/**
+	 * Connects an on-screen button: while it is down, the virtual button `name` is.
+	 *
+	 * ```haxe
+	 * input.connectButton(attackButton, "attack");
+	 * input.bindVirtualAction("attack", "attack");
+	 * ```
+	 *
+	 * @param button The button.
+	 * @param name Virtual button name it presses.
+	 */
+	public function connectButton(button:VirtualButton, name:String):Void
+	{
+		if (button == null || name == null || destroyed) return;
+		addConnection(new VirtualConnection(this, button, name, VirtualConnection.BUTTON, 0.0, 0.0));
+	}
+
+	/**
+	 * Connects an on-screen D-pad. While it points up, the virtual button `name + ".up"` is down, and likewise
+	 * `".down"`, `".left"` and `".right"` (two of them for a diagonal). It also sets the virtual axes `name + ".x"`
+	 * and `name + ".y"` to -1, 0 or 1, down positive.
+	 *
+	 * ```haxe
+	 * input.connectDPad(dpad, "pad");
+	 * input.bindVirtualAction("moveUp", "pad.up");
+	 * input.bindVirtualAxis("moveX", "pad.x");
+	 * ```
+	 *
+	 * @param dpad The D-pad.
+	 * @param name Prefix of the virtual buttons and axes it sets.
+	 */
+	public function connectDPad(dpad:VirtualDPad, name:String):Void
+	{
+		if (dpad == null || name == null || destroyed) return;
+		addConnection(new VirtualConnection(this, dpad, name, VirtualConnection.DPAD, 0.0, 0.0));
+	}
+
+	/**
+	 * Connects an on-screen stick. It sets the virtual axes `name + ".x"` and `name + ".y"` to its value, and presses
+	 * the virtual buttons `name + ".up"`, `".down"`, `".left"` and `".right"` while it is pushed that way at least
+	 * `pressThreshold`, releasing each when it comes back below `releaseThreshold`, so it can move a character
+	 * bound to buttons too.
+	 *
+	 * @param stick The stick.
+	 * @param name Prefix of the virtual axes and buttons it sets.
+	 * @param pressThreshold Push, from 0 to 1, that presses a direction's button.
+	 * @param releaseThreshold Push below which it releases; kept at or below `pressThreshold`.
+	 */
+	public function connectStick(stick:VirtualStick, name:String, pressThreshold:Float = 0.5, releaseThreshold:Float = 0.35):Void
+	{
+		if (stick == null || name == null || destroyed) return;
+		addConnection(new VirtualConnection(this, stick, name, VirtualConnection.STICK, pressThreshold,
+			releaseThreshold < pressThreshold ? releaseThreshold : pressThreshold));
+	}
+
+	/**
+	 * Disconnects an on-screen control connected with `connectButton`, `connectDPad` or `connectStick`, releasing
+	 * the virtual buttons it held and zeroing its axes.
+	 *
+	 * @param control The control.
+	 * @return `true` when it was connected.
+	 */
+	public function disconnect(control:VirtualControl):Bool
+	{
+		for (index in 0...connections.length)
+		{
+			var connection = connections[index];
+			if (connection.control != control) continue;
+			connections.splice(index, 1);
+			connection.dispose();
+			return true;
+		}
+		return false;
+	}
+
+	/** Disconnects every connected on-screen control. */
+	public function disconnectAll():Void
+	{
+		var all = connections;
+		connections = [];
+		for (connection in all) connection.dispose();
+	}
+
+	private function addConnection(connection:VirtualConnection):Void
+	{
+		disconnect(connection.control);
+		connections.push(connection);
+		connection.sync();
+	}
+
+	private function virtualCode(name:String):Int
+	{
+		var code = virtualCodes.get(name);
+		if (code == null)
+		{
+			code = nextVirtualCode++;
+			virtualCodes.set(name, code);
+		}
+		return code;
+	}
+
+	/**
 	 * Hides the pressed, released, tapped and double-tapped edges of every press made so far. Keys and buttons still
 	 * held stay down, and holds and repeats go on. Call it after acting on input in a way that changes screens outside
 	 * a `GameStateHost`, so the next screen does not act on the same press again; the host already hides earlier
@@ -1186,7 +1437,9 @@ class InputManager extends BaseObject
 	 */
 	public function matchesActionPress(action:String, pressType:InputPressType, holdDuration:Float = -1.0):Bool
 	{
-		return map.matchesActionPress(this, action, pressType, holdDuration);
+		if (map.matchesActionPress(this, action, pressType, holdDuration)) return true;
+		var code = action != null ? actionCodes.get(action) : null;
+		return code != null && actionPresses.matches(code, pressType, holdDuration);
 	}
 
 	/**
@@ -1197,7 +1450,14 @@ class InputManager extends BaseObject
 	 */
 	public function getActionHoldDuration(action:String):Float
 	{
-		return map.getActionHoldDuration(this, action);
+		var duration = map.getActionHoldDuration(this, action);
+		var code = action != null ? actionCodes.get(action) : null;
+		if (code != null)
+		{
+			var pressed = actionPresses.getHoldDuration(code);
+			if (pressed > duration) duration = pressed;
+		}
+		return duration;
 	}
 
 	/**
@@ -1260,6 +1520,9 @@ class InputManager extends BaseObject
 			case InputButtonBindingKind.GAMEPAD_STICK:
 				var code = stickDirectionCode(binding);
 				gamepadButtonQuery(code, binding.gamepadId, state -> state.stickButtons.matches(code, pressType, holdDuration));
+			case InputButtonBindingKind.VIRTUAL:
+				var code = binding.name != null ? virtualCodes.get(binding.name) : null;
+				code != null && virtualButtons.matches(code, pressType, holdDuration);
 		};
 	}
 
@@ -1287,6 +1550,9 @@ class InputManager extends BaseObject
 				getJoystickHatHoldDuration(binding.hat, cast binding.direction, binding.joystickId);
 			case InputButtonBindingKind.GAMEPAD_STICK:
 				getStickDirectionHoldDuration(stickDirectionCode(binding), binding.gamepadId);
+			case InputButtonBindingKind.VIRTUAL:
+				var code = binding.name != null ? virtualCodes.get(binding.name) : null;
+				code != null ? virtualButtons.getHoldDuration(code) : 0.0;
 		};
 	}
 
@@ -1347,6 +1613,8 @@ class InputManager extends BaseObject
 				mouseWheelX * binding.scale;
 			case InputAxisBindingKind.MOUSE_WHEEL_Y:
 				mouseWheelY * binding.scale;
+			case InputAxisBindingKind.VIRTUAL:
+				getVirtualAxis(binding.name) * binding.scale;
 		};
 	}
 
@@ -1422,8 +1690,12 @@ class InputManager extends BaseObject
 
 		configureTracker(keyStates);
 		configureTracker(mouseButtonStates);
+		configureTracker(virtualButtons);
+		configureTracker(actionPresses);
 		keyStates.advanceFrame(elapsedTime);
 		mouseButtonStates.advanceFrame(elapsedTime);
+		virtualButtons.advanceFrame(elapsedTime);
+		actionPresses.advanceFrame(elapsedTime);
 
 		for (gamepad in gamepads)
 		{
@@ -1468,6 +1740,7 @@ class InputManager extends BaseObject
 	{
 		if (destroyed) return;
 
+		disconnectAll();
 		detach();
 		clearBindings();
 		map = null;
@@ -1688,6 +1961,11 @@ class InputManager extends BaseObject
 	{
 		if (keyStates != null) keyStates.clear();
 		if (mouseButtonStates != null) mouseButtonStates.clear();
+		if (virtualButtons != null) virtualButtons.clear();
+		if (actionPresses != null) actionPresses.clear();
+		if (virtualAxes != null) virtualAxes.clear();
+		// Connected controls start again from nothing held, as keys do; they press again when they next change.
+		if (connections != null) for (connection in connections) connection.forget();
 
 		if (gamepads != null)
 		{
@@ -1956,6 +2234,106 @@ class InputManager extends BaseObject
 		var joystickEvent:JoystickEvent = cast event;
 		joysticks.remove(joystickEvent.joystickId);
 		if (lastActiveJoystickId == joystickEvent.joystickId) lastActiveJoystickId = -1;
+	}
+}
+
+/**
+ * One on-screen control connected to an `InputManager`: on each `Event.CHANGE` it presses and releases the virtual
+ * buttons and sets the virtual axes named after it.
+ */
+private class VirtualConnection
+{
+	public static inline var BUTTON = 0;
+	public static inline var DPAD = 1;
+	public static inline var STICK = 2;
+
+	private static final SUFFIXES:Array<String> = [".up", ".down", ".left", ".right"];
+
+	public var control(default, null):VirtualControl;
+
+	private var input:InputManager;
+	private var name:String;
+	private var kind:Int;
+	private var pressThreshold:Float;
+	private var releaseThreshold:Float;
+	/** Which of up, down, left, right (or, for a button, index 0) this connection holds down. */
+	private var held:Array<Bool> = [false, false, false, false];
+
+	public function new(input:InputManager, control:VirtualControl, name:String, kind:Int, pressThreshold:Float, releaseThreshold:Float)
+	{
+		this.input = input;
+		this.control = control;
+		this.name = name;
+		this.kind = kind;
+		this.pressThreshold = pressThreshold;
+		this.releaseThreshold = releaseThreshold;
+		control.addEventListener(Event.CHANGE, onChange);
+	}
+
+	public function dispose():Void
+	{
+		control.removeEventListener(Event.CHANGE, onChange);
+		for (index in 0...held.length) setHeld(index, false);
+		if (kind != BUTTON)
+		{
+			input.setVirtualAxis(name + ".x", 0.0);
+			input.setVirtualAxis(name + ".y", 0.0);
+		}
+	}
+
+	/** Forgets what it held, after the manager cleared its input state. */
+	public function forget():Void
+	{
+		for (index in 0...held.length) held[index] = false;
+	}
+
+	public function sync():Void
+	{
+		switch (kind)
+		{
+			case BUTTON:
+				var button:VirtualButton = cast control;
+				setHeld(0, button.isDown);
+			case DPAD:
+				var direction = (cast control : VirtualDPad).direction;
+				setHeld(0, direction.has(VirtualDPadDirection.UP));
+				setHeld(1, direction.has(VirtualDPadDirection.DOWN));
+				setHeld(2, direction.has(VirtualDPadDirection.LEFT));
+				setHeld(3, direction.has(VirtualDPadDirection.RIGHT));
+				input.setVirtualAxis(name + ".x", direction.getX());
+				input.setVirtualAxis(name + ".y", direction.getY());
+			default:
+				var stick:VirtualStick = cast control;
+				var x = stick.axisX;
+				var y = stick.axisY;
+				input.setVirtualAxis(name + ".x", x);
+				input.setVirtualAxis(name + ".y", y);
+				follow(0, -y);
+				follow(1, y);
+				follow(2, -x);
+				follow(3, x);
+		}
+	}
+
+	private function onChange(_:Event):Void
+	{
+		sync();
+	}
+
+	/** Presses or releases a stick direction from how far it is pushed that way, with hysteresis. */
+	private function follow(index:Int, push:Float):Void
+	{
+		if (!held[index] && push >= pressThreshold && push > 0.0) setHeld(index, true);
+		else if (held[index] && push < releaseThreshold) setHeld(index, false);
+	}
+
+	private function setHeld(index:Int, value:Bool):Void
+	{
+		if (held[index] == value) return;
+		held[index] = value;
+		var target = kind == BUTTON ? name : name + SUFFIXES[index];
+		if (value) input.pressVirtual(target);
+		else input.releaseVirtual(target);
 	}
 }
 

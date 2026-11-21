@@ -29,6 +29,8 @@ class InputButtonBinding
 	public var pressThreshold(default, null):Float;
 	/** How far back a `GAMEPAD_STICK` binding's stick must come to release it: below `pressThreshold`, so it does not chatter. */
 	public var releaseThreshold(default, null):Float;
+	/** Name of the virtual button a `VIRTUAL` binding reads, or `null`. */
+	public var name(default, null):String;
 
 	/**
 	 * Creates a button binding.
@@ -43,10 +45,12 @@ class InputButtonBinding
 	 * @param direction Optional hat or stick direction.
 	 * @param pressThreshold Stick press threshold for `GAMEPAD_STICK` bindings.
 	 * @param releaseThreshold Stick release threshold for `GAMEPAD_STICK` bindings.
+	 * @param name Virtual button name for `VIRTUAL` bindings.
 	 */
 	public function new(kind:InputButtonBindingKind, code:Int, ?gamepadId:Int, ?joystickId:Int, hat:Int = -1, direction:Int = InputHatDirection.CENTER,
-			pressThreshold:Float = 0.0, releaseThreshold:Float = 0.0)
+			pressThreshold:Float = 0.0, releaseThreshold:Float = 0.0, ?name:String)
 	{
+		this.name = name;
 		this.kind = kind;
 		this.code = code;
 		this.gamepadId = gamepadId;
@@ -136,6 +140,21 @@ class InputButtonBinding
 	}
 
 	/**
+	 * Creates a binding for a named virtual button. Code presses and releases it with `InputManager.pressVirtual`
+	 * and `releaseVirtual`, and on-screen controls connected to the manager press theirs: a `VirtualButton`
+	 * connected as `"attack"` presses `"attack"`, a `VirtualDPad` or `VirtualStick` connected as `"pad"` presses
+	 * `"pad.up"`, `"pad.down"`, `"pad.left"` and `"pad.right"`. Like a key, it has press and release edges, taps,
+	 * double taps, holds and repeats.
+	 *
+	 * @param name Virtual button name.
+	 * @return New virtual button binding.
+	 */
+	public static inline function virtual(name:String):InputButtonBinding
+	{
+		return new InputButtonBinding(InputButtonBindingKind.VIRTUAL, -1, null, null, -1, InputHatDirection.CENTER, 0.0, 0.0, name);
+	}
+
+	/**
 	 * Checks whether another binding has the same value semantics.
 	 *
 	 * @param other Binding to compare against.
@@ -151,6 +170,7 @@ class InputButtonBinding
 			&& hat == other.hat
 			&& direction == other.direction
 			&& pressThreshold == other.pressThreshold
-			&& releaseThreshold == other.releaseThreshold;
+			&& releaseThreshold == other.releaseThreshold
+			&& name == other.name;
 	}
 }
