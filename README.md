@@ -301,12 +301,22 @@ these internal 3D draws.
 isolation, aggregation, cached/no-work frames, capture exclusion and cleanup. Run with Haxe/Neko
 using `-cp tests -lib graphaxe-engine -main StatsMetricsSmoke`, with or without `advanced_stats`.
 
+## Touch input
+
+`engine.input` takes touch through Graphaxe's on-screen controls (`gx.ui.VirtualDPad`, `VirtualButton`,
+`VirtualStick`): `connectDPad`, `connectButton` and `connectStick` turn them into virtual buttons and axes, bound
+like keys with `InputButtonBinding.virtual(name)` and `InputAxisBinding.virtual(name)`. Code can press virtual
+buttons (`pressVirtual`) or actions (`pressAction`). Several touches work at once. See
+[touch input](docs/touch-input.md) and `samples/touchcontrols`.
+
 ## Samples
 
 The current end-to-end samples live at:
 
 - `samples/hello3d`
 - `samples/ship`
+- `samples/touchcontrols`: a phone layout of a D-pad, a stick and two buttons driving actions by touch,
+  mouse or keyboard
 
 `hello3d` demonstrates:
 
