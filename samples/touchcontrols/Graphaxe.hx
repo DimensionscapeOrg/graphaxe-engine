@@ -12,6 +12,7 @@ class Graphaxe
 		.source("src")
 		.source("../../src")
 		.identity("graphaxe-engine-touchcontrols", "graphaxe-engine Touch Controls")
+		.packageName("org.graphaxe.engine.samples.touchcontrols")
 		.window(function(window)
 		{
 			window.size(960, 540);
