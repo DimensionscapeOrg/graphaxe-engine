@@ -11,7 +11,7 @@ import gx.events.Event;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures.Texture;
 import gxe.display3d.BillboardMode;
-import gxe.display3d.DirectionalLight;
+import gxe.display3d.light.DirectionalLight;
 import gxe.display3d.Image3D;
 import gxe.display3d.Model3D;
 import gxe.display3d.Surface;
