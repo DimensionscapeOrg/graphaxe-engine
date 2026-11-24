@@ -38,6 +38,18 @@ private class Carrier extends GameObject
 	}
 }
 
+private class Glowing extends GameObject
+{
+	@:member public var body:BodyState = new BodyState();
+	@:display public var glow:ParticleEffect = null;
+
+	public function new(glow:ParticleEffect)
+	{
+		super();
+		this.glow = glow;
+	}
+}
+
 /** An action a game might write. **/
 private class Lift extends ParticleAction
 {
@@ -904,6 +916,21 @@ class ParticleSmoke
 		check(playing.sourceX == 80 && carrier.trail.effect == playing, "and carries it");
 		carrier.destroy();
 		check(!playing.emitting && !playing.done, "and drops it when it goes");
+
+		// As its display, an effect goes where the object does, particles and all, and isn't stretched to the body
+		var spec = emitter(new FillClock(5));
+		spec.start.speed = 50;
+		var glowing = new Glowing(world.play(effect(spec)));
+		glowing.body.width = 20;
+		glowing.body.height = 30;
+		for (_ in 0...10)
+		{
+			glowing.body.x += 5;
+			world.update(FRAME);
+			glowing.update(FRAME);
+		}
+		check(glowing.glow.x == 50 && glowing.glow.numParticles == 5, "an object can have an effect for its display");
+		check(glowing.glow.scaleX == 1 && glowing.glow.scaleY == 1, "at its own size");
 	}
 
 	static function textures():Void

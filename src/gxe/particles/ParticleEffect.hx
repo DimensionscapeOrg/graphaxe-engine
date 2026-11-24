@@ -179,6 +179,20 @@ class ParticleEffect extends Sprite implements IAdvanceable
 		for (simulation in simulations) simulation.show(seconds);
 	}
 
+	/**
+	 * An effect has no size to set: its particles come and go. A GameObject with a body gives its display the body's
+	 * size each update, which would stretch them.
+	 */
+	override private function set_width(value:Float):Float
+	{
+		return value;
+	}
+
+	override private function set_height(value:Float):Float
+	{
+		return value;
+	}
+
 	private function get_numParticles():Int
 	{
 		var sum = 0;

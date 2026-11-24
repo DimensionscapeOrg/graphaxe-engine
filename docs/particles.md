@@ -81,7 +81,8 @@ class Fireball extends GameObject
 }
 ```
 
-An effect can also be the object's `@:display`, which moves particles and all.
+An effect can also be the object's `@:display`, which moves particles and all. Declare the field with `= null` and set
+it in the constructor, as `@:display var glow:ParticleEffect = null;`, or the object tries to make one itself.
 
 ## Effects as files
 

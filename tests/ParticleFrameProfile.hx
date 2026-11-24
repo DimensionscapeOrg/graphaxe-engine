@@ -3,9 +3,12 @@ package;
 import gx.display.BitmapData;
 import gx.display.Sprite;
 import gx.events.Event;
+import gx.math.Matrix;
+import gx.particles.ParticleBatch;
 import gx.particles.ParticleEmitter;
 import gx.particles.ParticleEmitterDrawMode;
 import gx.textures.Texture;
+import gx.utils.TimeTools;
 import gxe.particles.ParticleCurve;
 import gxe.particles.ParticleEffect;
 import gxe.particles.ParticleEffectSpec;
@@ -15,21 +18,32 @@ import gxe.particles.actions.*;
 import gxe.particles.clocks.FillClock;
 import gxe.particles.zones.ViewZone;
 import gxe.utils.Random;
+import lime.utils.Float32Array;
 
 /**
-	What particles cost: milliseconds a frame, and of those how many go on moving them, at several counts. It runs
-	Graphaxe's `ParticleEmitter`; an effect on the engine that does the same (gravity, drag, spin, fading, shrinking
-	and turning colour); and the engine doing weather, as the sample's snow does. Particles are four pixels across, so
-	what is measured is the processor's work more than the filling of pixels.
+	What particles cost, at several counts: Graphaxe's `ParticleEmitter`; an effect on the engine that does the same
+	(gravity, drag, spin, fading, shrinking and turning colour); and the engine doing weather, as the sample's snow
+	does. Each line it traces says which, whether they were drawn as instances, how many, and then, in milliseconds:
+
+	- a whole frame, which a native main loop won't take in less than one;
+	- moving them on by a frame, and, when batched, building their mesh;
+	- writing their instances for the graphics card.
+
+	The last two are timed in a loop, so they are told apart from the frame's waiting. Particles are four pixels
+	across, so what is measured is the processor's work more than the filling of pixels.
 
 	Make it the root of a Graphaxe project with the frame rate uncapped (`vsyncMode` off, `MainLoopProfile.UNCAPPED`;
 	in Chrome, `--disable-frame-rate-limit --disable-gpu-vsync`), build it for release, and keep its window in front.
-	It traces a line for each, and stops.
+	It stops when it is done.
 **/
+@:access(gx.particles.ParticleBatch)
+@:access(gxe.particles.ParticleEffect)
 class ParticleFrameProfile extends Sprite
 {
 	static inline var WARM_UP = 120;
-	static inline var FRAMES = 400;
+	static inline var FRAMES = 300;
+	/** How many times the timed loops go round. **/
+	static inline var ROUNDS = 120;
 	static inline var WIDTH = 1280;
 	static inline var HEIGHT = 720;
 
@@ -45,6 +59,10 @@ class ParticleFrameProfile extends Sprite
 	var frame = 0;
 	var started = 0.0;
 	var moving = 0.0;
+	var writing = 0.0;
+	var instances:Float32Array;
+	var batch:ParticleBatch;
+	var identity = new Matrix();
 
 	public function new()
 	{
@@ -81,6 +99,7 @@ class ParticleFrameProfile extends Sprite
 		}
 		if (world != null) world.destroy();
 		world = null;
+		batch = null;
 		frame = 0;
 		current = runs.shift();
 		if (current == null)
@@ -118,6 +137,7 @@ class ParticleFrameProfile extends Sprite
 		emitter.endColor = 0x80C0FF;
 		emitter.scaleEnd = 0.5;
 		emitter.scaleVelocityMin = emitter.scaleVelocityMax = 0.0;
+		batch = emitter;
 		addChild(emitter);
 		emitter.emitBurst(0, 0, current.count, 0xFFC080, 1, 60, 1000, 1000, 0.5, 1.0, 0.6);
 		emitter.advanceTime(5);
@@ -171,7 +191,6 @@ class ParticleFrameProfile extends Sprite
 		return spec;
 	}
 
-	@:access(gxe.particles.ParticleEffect)
 	function play(spec:ParticleEmitterSpec, burst:Int):Void
 	{
 		world = new ParticleWorld();
@@ -179,7 +198,8 @@ class ParticleFrameProfile extends Sprite
 		world.view.setTo(0, 0, WIDTH, HEIGHT);
 		world.wind.setTo(40, 0);
 		var effect:ParticleEffect = world.play(new ParticleEffectSpec([spec]), WIDTH * 0.5, HEIGHT * 0.5);
-		if (current.batched) effect.simulations[0].batch.drawMode = ParticleEmitterDrawMode.BATCHED;
+		batch = effect.simulations[0].batch;
+		if (current.batched) batch.drawMode = ParticleEmitterDrawMode.BATCHED;
 		addChild(effect);
 		if (burst > 0) effect.emit(burst);
 		effect.prewarm(5);
@@ -187,25 +207,47 @@ class ParticleFrameProfile extends Sprite
 
 	function onFrame(_):Void
 	{
-		var now = haxe.Timer.stamp();
+		var now = TimeTools.nowSeconds();
 		if (frame == WARM_UP)
 		{
-			started = now;
-			moving = 0.0;
+			time();
+			started = TimeTools.nowSeconds();
 		}
 		if (frame == WARM_UP + FRAMES)
 		{
 			var each = (now - started) / FRAMES * 1000;
-			say([current.name, current.batched ? "batched" : "instanced", Std.string(current.count), round(each), round(moving / FRAMES * 1000)].join("\t"));
+			say([current.name, current.batched ? "batched" : "instanced", Std.string(current.count), round(each), round(moving), round(writing)].join("	"));
 			next();
 			return;
 		}
 		frame++;
-		if (world != null) world.wind.x = 40 + Math.sin(frame * 0.05) * 20;
-		now = haxe.Timer.stamp();
+		step();
+	}
+
+	function step():Void
+	{
 		if (emitter != null) emitter.advanceTime(1 / 600);
-		if (world != null) world.update(1 / 600);
-		moving += haxe.Timer.stamp() - now;
+		if (world == null) return;
+		world.wind.x = 40 + Math.sin(frame * 0.05) * 20;
+		world.update(1 / 600);
+	}
+
+	function time():Void
+	{
+		moving = writing = 0.0;
+		if (batch == null) return;
+		// The quickest of a few, with whatever else the machine was doing left out
+		moving = writing = 1e9;
+		if (instances == null) instances = new Float32Array(ParticleBatch.INSTANCE_FLOATS * COUNTS[COUNTS.length - 1]);
+		for (_ in 0...4)
+		{
+			var now = TimeTools.nowSeconds();
+			for (_ in 0...ROUNDS >> 2) step();
+			moving = Math.min(moving, (TimeTools.nowSeconds() - now) / (ROUNDS >> 2) * 1000);
+			now = TimeTools.nowSeconds();
+			for (_ in 0...ROUNDS >> 2) batch.__writeInstanceData(instances, 0, identity, 1.0);
+			writing = Math.min(writing, (TimeTools.nowSeconds() - now) / (ROUNDS >> 2) * 1000);
+		}
 	}
 
 	static function round(value:Float):String
