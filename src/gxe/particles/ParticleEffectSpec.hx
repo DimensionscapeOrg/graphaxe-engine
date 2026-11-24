@@ -13,7 +13,7 @@ import gxe.particles.actions.ParticleAction;
  * JSON:
  *
  * ```haxe
- * catalog.decoder("effects/*.json", "gxe.particles.ParticleEffectSpec", "gxe.particles.ParticleEffectSpec.fromJson",
+ * catalog.decoder("effects/*", "gxe.particles.ParticleEffectSpec", "gxe.particles.ParticleEffectSpec.fromJson",
  * 	AssetDecoderSource.JSON);
  * ```
  */

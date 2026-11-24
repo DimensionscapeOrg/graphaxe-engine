@@ -1,0 +1,27 @@
+{
+	"emitters": [
+		{
+			"comment": "Each flake falls as fast as the air lets it, stirred about; the camera's view is always full of them",
+			"frames": "snow/",
+			"clock": {"type": "fill", "count": 420},
+			"zone": {"type": "view", "margin": 40},
+			"start": {
+				"life": [4, 9],
+				"velocity": {"x": [-10, 10], "y": [35, 65]},
+				"scale": [0.5, 1.1],
+				"rotation": [0, 360],
+				"spin": [-70, 70],
+				"alpha": [0.65, 1],
+				"mass": [0.8, 1.4]
+			},
+			"actions": [
+				{"type": "gravity", "y": 80},
+				{"type": "drag", "amount": 1.6},
+				{"type": "wind", "strength": 0.8},
+				{"type": "turbulence", "strength": 90, "size": 180, "speed": 0.6},
+				{"type": "keepInView", "margin": 40},
+				{"type": "alpha", "keys": [[0, 0], [0.12, 1], [0.88, 1], [1, 0]]}
+			]
+		}
+	]
+}

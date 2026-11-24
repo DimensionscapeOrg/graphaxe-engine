@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TextureAtlas imagePath="particles.png">
+	<SubTexture name="ring" x="2" y="2" width="56" height="56"/>
+	<SubTexture name="glow" x="60" y="2" width="48" height="48"/>
+	<SubTexture name="smoke/0" x="110" y="2" width="40" height="40"/>
+	<SubTexture name="smoke/1" x="152" y="2" width="40" height="40"/>
+	<SubTexture name="smoke/2" x="194" y="2" width="40" height="40"/>
+	<SubTexture name="drop" x="236" y="2" width="3" height="22"/>
+	<SubTexture name="leaf/0" x="2" y="60" width="18" height="18"/>
+	<SubTexture name="leaf/1" x="22" y="60" width="18" height="18"/>
+	<SubTexture name="leaf/2" x="42" y="60" width="18" height="18"/>
+	<SubTexture name="leaf/3" x="62" y="60" width="18" height="18"/>
+	<SubTexture name="snow/flake" x="82" y="60" width="15" height="15"/>
+	<SubTexture name="snow/soft" x="99" y="60" width="12" height="12"/>
+	<SubTexture name="ripple" x="113" y="60" width="22" height="11"/>
+	<SubTexture name="snow/dot" x="137" y="60" width="8" height="8"/>
+	<SubTexture name="spark" x="147" y="60" width="26" height="5"/>
+	<SubTexture name="sand/grain" x="175" y="60" width="4" height="4"/>
+	<SubTexture name="sand/streak" x="181" y="60" width="14" height="3"/>
+</TextureAtlas>

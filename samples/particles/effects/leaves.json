@@ -1,0 +1,27 @@
+{
+	"emitters": [
+		{
+			"frames": "leaf/",
+			"clock": {"type": "fill", "count": 54},
+			"zone": {"type": "view", "margin": 40},
+			"start": {
+				"life": [5, 10],
+				"velocity": {"x": [-20, 20], "y": [20, 50]},
+				"scale": [0.7, 1.2],
+				"rotation": [0, 360],
+				"spin": [-120, 120],
+				"color": ["#C8632B", "#D99A2B", "#B23A2A", "#8A9A3A", "#E0B040"],
+				"frame": "random"
+			},
+			"actions": [
+				{"type": "gravity", "y": 45},
+				{"type": "drag", "amount": 1.1},
+				{"type": "wind", "strength": 1.1},
+				{"type": "turbulence", "strength": 190, "size": 220, "speed": 1.1},
+				{"type": "keepInView", "margin": 40},
+				{"type": "flipbook", "fps": 7},
+				{"type": "alpha", "keys": [[0, 0], [0.08, 1], [0.92, 1], [1, 0]]}
+			]
+		}
+	]
+}

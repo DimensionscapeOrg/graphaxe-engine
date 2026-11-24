@@ -1,0 +1,44 @@
+{
+	"emitters": [
+		{
+			"comment": "Blown low along the ground, twice as fast as the wind",
+			"frames": ["sand/streak", "sand/streak", "sand/grain"],
+			"clock": {"type": "fill", "count": 360},
+			"zone": {"type": "view", "margin": 60},
+			"start": {
+				"life": [1.5, 3],
+				"velocity": {"x": [60, 220], "y": [-12, 24]},
+				"scale": [0.7, 1.5],
+				"alpha": [0.35, 0.8],
+				"color": ["#E8C98A", "#D9B26A", "#F3DDA8"]
+			},
+			"actions": [
+				{"type": "wind", "strength": 2},
+				{"type": "turbulence", "strength": 160, "size": 260, "speed": 1.5},
+				{"type": "keepInView", "margin": 60},
+				{"type": "faceTravel", "stretch": 0.002},
+				{"type": "alpha", "keys": [[0, 0], [0.15, 1], [0.8, 1], [1, 0]]}
+			]
+		},
+		{
+			"comment": "Dust hanging in it",
+			"frames": "smoke/",
+			"clock": {"type": "fill", "count": 26},
+			"zone": {"type": "view", "margin": 120},
+			"start": {
+				"life": [3, 6],
+				"velocity": {"x": [20, 90]},
+				"scale": [3, 6],
+				"rotation": [0, 360],
+				"spin": [-14, 14],
+				"alpha": [0.08, 0.16],
+				"color": "#D8B878"
+			},
+			"actions": [
+				{"type": "wind", "strength": 1.2},
+				{"type": "keepInView", "margin": 120},
+				{"type": "alpha", "keys": [0, 1, 1, 0]}
+			]
+		}
+	]
+}

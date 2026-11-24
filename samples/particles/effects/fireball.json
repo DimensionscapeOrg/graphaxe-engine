@@ -1,0 +1,52 @@
+{
+	"emitters": [
+		{
+			"name": "smoke",
+			"frames": "smoke/",
+			"clock": {"type": "steady", "rate": 34},
+			"zone": {"type": "ellipse", "radius": 6},
+			"start": {
+				"life": [0.5, 0.9],
+				"velocity": {"speed": [4, 18]},
+				"scale": [0.3, 0.5],
+				"rotation": [0, 360],
+				"spin": [-60, 60],
+				"alpha": 0.4,
+				"color": "#4A4038"
+			},
+			"actions": [
+				{"type": "gravity", "y": -30},
+				{"type": "wind", "strength": 0.6},
+				{"type": "scale", "keys": [1, 2.4]},
+				{"type": "alpha", "keys": [[0, 0], [0.2, 1], [1, 0]]}
+			]
+		},
+		{
+			"name": "flame",
+			"frames": "glow",
+			"blend": "add",
+			"essential": true,
+			"clock": {"type": "steady", "rate": 90},
+			"zone": {"type": "ellipse", "radius": 5},
+			"start": {"life": [0.22, 0.4], "velocity": {"speed": [0, 26]}, "scale": [0.5, 0.8]},
+			"actions": [
+				{"type": "scale", "keys": [1, 0.15]},
+				{"type": "color", "colors": ["#FFF3B0", "#FF9A2E", "#C2260A"]},
+				{"type": "alpha", "keys": [1, 0.9, 0]}
+			]
+		},
+		{
+			"name": "sparks",
+			"frames": "spark",
+			"blend": "add",
+			"clock": {"type": "steady", "rate": 45},
+			"start": {"life": [0.25, 0.6], "velocity": {"speed": [40, 130]}, "scale": [0.3, 0.6], "color": "#FFC466"},
+			"actions": [
+				{"type": "gravity", "y": 160},
+				{"type": "drag", "amount": 2},
+				{"type": "faceTravel", "stretch": 0.004},
+				{"type": "alpha", "keys": [1, 1, 0]}
+			]
+		}
+	]
+}

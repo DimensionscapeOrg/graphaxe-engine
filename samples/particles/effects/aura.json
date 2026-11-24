@@ -1,0 +1,17 @@
+{
+	"emitters": [
+		{
+			"comment": "Played as the hero's child, so every particle goes where the hero does",
+			"frames": "glow",
+			"blend": "add",
+			"clock": {"type": "steady", "rate": 40},
+			"zone": {"type": "ring", "radiusX": 34, "radiusY": 22},
+			"start": {"life": [0.7, 1.2], "velocity": {"y": [-34, -12]}, "scale": [0.1, 0.22], "color": ["#8AE6FF", "#B7A4FF"]},
+			"actions": [
+				{"type": "pull", "strength": 60, "swirl": 220},
+				{"type": "drag", "amount": 1.5},
+				{"type": "alpha", "keys": [0, 1, 0]}
+			]
+		}
+	]
+}

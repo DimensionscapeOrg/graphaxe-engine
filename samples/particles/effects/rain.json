@@ -1,0 +1,34 @@
+{
+	"emitters": [
+		{
+			"name": "splash",
+			"frames": "ripple",
+			"max": 220,
+			"start": {"life": [0.25, 0.4], "scale": [0.7, 1.1], "alpha": 0.55, "color": "#CFE6FF"},
+			"actions": [
+				{"type": "scale", "keys": [0.15, 1], "ease": "easeOut"},
+				{"type": "alpha", "keys": [1, 0]}
+			]
+		},
+		{
+			"comment": "A drop's life ends where it meets the ground, anywhere in view",
+			"name": "drop",
+			"frames": "drop",
+			"clock": {"type": "fill", "count": 300},
+			"zone": {"type": "view", "margin": 80},
+			"start": {
+				"life": [0.25, 0.6],
+				"velocity": {"y": [620, 760]},
+				"scale": [0.8, 1.2],
+				"alpha": [0.35, 0.65],
+				"color": "#BFE0FF"
+			},
+			"actions": [
+				{"type": "wind", "strength": 1.2},
+				{"type": "faceTravel", "textureAngle": 90},
+				{"type": "alpha", "keys": [[0, 0], [0.2, 1], [1, 1]]}
+			],
+			"children": [{"on": "death", "emitter": "splash", "count": 1, "chance": 0.6}]
+		}
+	]
+}

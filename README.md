@@ -129,6 +129,7 @@ hierarchy.
   - `gxe.physics.two.backends.box2dhaxe.*` is the guaranteed fallback backend built on the older Haxe Box2D port, vendored into the engine source so it can compile cleanly across targets
   - `gxe.physics.two.backends.box2dnative.*` is the preferred native backend when the vendored official Box2D C bridge is compiled in
   - `gxe.physics.three.*` is intentionally left for future 3D physics work; this pass is 2D-only
+  - `gxe.particles.*` is a particle engine for weather and spells: effects of emitters, clocks, zones and actions, kept in code, JSON or Particle Designer files, sharing a wind, the camera's view and a cap on how many; see [particles](docs/particles.md)
   - `gxe.path.*` holds generic pathfinding plus graph adapters, including `AStar`, `Dijkstra`, `grid.TileGridGraph2D`, and `nav.NavGraph3D`
   - `gxe.tile.*` holds gameplay-facing helpers around core `gx.display.TileMap`, such as `TileMapUtil` and `TileCollisionUtil`
   - `gxe.utils.*` holds reusable engine-side helpers such as `MathUtil`, `ArrayUtil`, `StringUtil`, `ColorUtil`, `MotionUtil`, `CollisionUtil`, `SortUtil`, `CleanupUtil`, `CameraEffects`, `Camera3DUtil`, `CameraOrbit3D`, `Vector3DUtil`, `DisplayObject3DUtil`, `Mesh3DUtil`, `Model3DUtil`, and seeded `Random`
@@ -309,6 +310,19 @@ like keys with `InputButtonBinding.virtual(name)` and `InputAxisBinding.virtual(
 buttons (`pressVirtual`) or actions (`pressAction`). Several touches work at once. See
 [touch input](docs/touch-input.md) and `samples/touchcontrols`.
 
+## Particles
+
+`gxe.particles` plays effects put together from parts: emitters with a clock, a zone, a start and a list of actions.
+They can be written in code, in JSON that Graphaxe's typed decoders load, or in Particle Designer (`.pex`). A
+`ParticleWorld`, owned by a state, holds what they share: the wind, what the camera shows, and how many there may be.
+
+```haxe
+var particles = setService(ParticleWorld, new ParticleWorld(atlas));
+contentRoot.addChild(particles.play(context.runtime.assets.get(Assets.effects.snow)));
+```
+
+See [particles](docs/particles.md) and `samples/particles`. It needs a Graphaxe with `gx.particles.ParticleBatch`.
+
 ## Samples
 
 The current end-to-end samples live at:
@@ -317,6 +331,7 @@ The current end-to-end samples live at:
 - `samples/ship`
 - `samples/touchcontrols`: a phone layout of a D-pad, a stick and two buttons driving actions by touch,
   mouse or keyboard
+- `samples/particles`: snow, sand, leaves and rain in one wind, a campfire, an aura, and a fireball for every click
 
 `hello3d` demonstrates:
 

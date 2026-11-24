@@ -1,0 +1,74 @@
+{
+	"emitters": [
+		{
+			"name": "smoke",
+			"frames": "smoke/",
+			"clock": {"type": "burst", "count": 12},
+			"zone": {"type": "ellipse", "radius": 10},
+			"start": {
+				"life": [0.7, 1.2],
+				"velocity": {"outward": [20, 60]},
+				"scale": [0.4, 0.8],
+				"rotation": [0, 360],
+				"spin": [-40, 40],
+				"alpha": 0.5,
+				"color": ["#4A4038", "#2E2926"]
+			},
+			"actions": [
+				{"type": "drag", "amount": 2},
+				{"type": "gravity", "y": -40},
+				{"type": "wind", "strength": 0.6},
+				{"type": "scale", "keys": [1, 2.2], "ease": "easeOut"},
+				{"type": "alpha", "keys": [[0, 0], [0.15, 1], [1, 0]]}
+			]
+		},
+		{
+			"name": "flash",
+			"frames": "glow",
+			"blend": "add",
+			"essential": true,
+			"clock": {"type": "burst", "count": 1},
+			"start": {"life": 0.22, "scale": 3.4, "color": "#FFD98A"},
+			"actions": [
+				{"type": "scale", "keys": [0.4, 1], "ease": "easeOut"},
+				{"type": "alpha", "keys": [1, 0]}
+			]
+		},
+		{
+			"name": "ring",
+			"frames": "ring",
+			"blend": "add",
+			"essential": true,
+			"clock": {"type": "burst", "count": 1},
+			"start": {"life": 0.4, "scale": 2.2, "alpha": 0.8, "color": "#FF9A3C"},
+			"actions": [
+				{"type": "scale", "keys": [0.1, 1], "ease": "easeOut"},
+				{"type": "alpha", "keys": [1, 0]}
+			]
+		},
+		{
+			"name": "ember",
+			"frames": "glow",
+			"blend": "add",
+			"max": 200,
+			"start": {"life": [0.2, 0.45], "scale": [0.08, 0.14], "color": "#FF7A2A"},
+			"actions": [{"type": "alpha", "keys": [1, 0]}]
+		},
+		{
+			"comment": "Each spark bounces on the ground below it, and leaves embers behind",
+			"name": "spark",
+			"frames": "spark",
+			"blend": "add",
+			"clock": {"type": "burst", "count": [26, 34]},
+			"start": {"life": [0.5, 1.1], "velocity": {"speed": [120, 340], "angle": [-170, -10]}, "scale": [0.4, 0.8], "color": ["#FFE0A0", "#FFB040"]},
+			"actions": [
+				{"type": "gravity", "y": 620},
+				{"type": "drag", "amount": 0.6},
+				{"type": "bounce", "line": [-400, 26, 400, 26], "bounce": 0.45, "friction": 0.2},
+				{"type": "faceTravel", "stretch": 0.003},
+				{"type": "alpha", "keys": [[0, 1], [0.7, 1], [1, 0]]}
+			],
+			"children": [{"on": "life", "emitter": "ember", "count": 9}]
+		}
+	]
+}

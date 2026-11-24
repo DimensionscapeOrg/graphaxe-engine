@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<particleEmitterConfig>
+  <texture name="embers_particle.png"/>
+  <sourcePosition x="0.00" y="0.00"/>
+  <sourcePositionVariance x="16.00" y="4.00"/>
+  <speed value="62.00"/>
+  <speedVariance value="24.00"/>
+  <particleLifeSpan value="0.9000"/>
+  <particleLifespanVariance value="0.4000"/>
+  <angle value="270.00"/>
+  <angleVariance value="14.00"/>
+  <gravity x="0.00" y="-40.00"/>
+  <radialAcceleration value="-18.00"/>
+  <tangentialAcceleration value="0.00"/>
+  <radialAccelVariance value="10.00"/>
+  <tangentialAccelVariance value="40.00"/>
+  <startColor red="1.00" green="0.45" blue="0.12" alpha="0.75"/>
+  <startColorVariance red="0.00" green="0.12" blue="0.05" alpha="0.15"/>
+  <finishColor red="0.70" green="0.08" blue="0.00" alpha="0.00"/>
+  <finishColorVariance red="0.00" green="0.00" blue="0.00" alpha="0.00"/>
+  <maxParticles value="90"/>
+  <startParticleSize value="30.00"/>
+  <startParticleSizeVariance value="10.00"/>
+  <finishParticleSize value="5.00"/>
+  <FinishParticleSizeVariance value="4.00"/>
+  <duration value="-1.00"/>
+  <emitterType value="0"/>
+  <maxRadius value="100.00"/>
+  <maxRadiusVariance value="0.00"/>
+  <minRadius value="0.00"/>
+  <minRadiusVariance value="0.00"/>
+  <rotatePerSecond value="0.00"/>
+  <rotatePerSecondVariance value="0.00"/>
+  <blendFuncSource value="770"/>
+  <blendFuncDestination value="1"/>
+  <rotationStart value="0.00"/>
+  <rotationStartVariance value="0.00"/>
+  <rotationEnd value="0.00"/>
+  <rotationEndVariance value="0.00"/>
+</particleEmitterConfig>

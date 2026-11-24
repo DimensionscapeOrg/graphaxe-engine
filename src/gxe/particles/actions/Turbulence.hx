@@ -30,10 +30,13 @@ class Turbulence extends ParticleAction
 		var time = simulation.time * speed;
 		for (index in 0...simulation.count)
 		{
-			// Two grids of eddies, one across the other and half as big, so the pattern doesn't show
+			// Eddies, and smaller ones slanting across them so the pattern doesn't show. They only turn: none of it
+			// draws particles together, or they would gather in lines
 			var across = x[index] * scale, down = y[index] * scale;
-			var turnX = Math.sin(across + time) * Math.cos(down - time * 0.7) + 0.5 * Math.sin(down * 2.0 + across + time * 1.3);
-			var turnY = -Math.cos(across + time) * Math.sin(down - time * 0.7) - 0.5 * Math.sin(across * 2.0 - down - time * 1.1);
+			var wide = across + time, tall = down - time * 0.7;
+			var slant = Math.sin(across + down * 2.0 + time * 1.3) * 0.22, other = Math.sin(across * 2.0 - down - time * 1.1) * 0.22;
+			var turnX = Math.sin(wide) * Math.cos(tall) + slant * 2.0 + other;
+			var turnY = -Math.cos(wide) * Math.sin(tall) - slant + other * 2.0;
 			var push = add / mass[index];
 			velocityX[index] += turnX * push;
 			velocityY[index] += turnY * push;
