@@ -4,6 +4,7 @@ import gx.errors.LookupError;
 import gx.math.Point;
 import gx.math.Rectangle;
 import gx.motion.IAdvanceable;
+import gx.particles.ParticleEmitterDrawMode;
 import gx.textures.Texture;
 import gx.textures.TextureAtlas;
 import gxe.BaseObject;
@@ -42,6 +43,11 @@ class ParticleWorld extends BaseObject implements IAdvanceable
 	public var maxParticles:Int = 0;
 	/** How much of its usual number each emitter makes, 0 to 1: a phone can run fewer. Essential emitters ignore it. */
 	public var density:Float = 1.0;
+	/**
+	 * How effects played from now on are drawn: as instances where the runtime can, unless set. A graphics chip that is
+	 * slow at instances may be quicker with `BATCHED`.
+	 */
+	public var drawMode:ParticleEmitterDrawMode = ParticleEmitterDrawMode.AUTO;
 	/** How many particles are alive, over every effect. */
 	public var numParticles(default, null):Int = 0;
 	/** How many effects it is playing. */
@@ -197,7 +203,9 @@ class ParticleWorld extends BaseObject implements IAdvanceable
 	private function takeSimulation(spec:ParticleEmitterSpec):ParticleSimulation
 	{
 		var kept = spare.get(spec);
-		return kept != null && kept.length > 0 ? kept.pop() : new ParticleSimulation(spec, this);
+		var simulation = kept != null && kept.length > 0 ? kept.pop() : new ParticleSimulation(spec, this);
+		simulation.batch.drawMode = drawMode;
+		return simulation;
 	}
 
 	@:allow(gxe.particles.ParticleEffect)

@@ -26,9 +26,11 @@ class Graphaxe
 		.graphaxe(function(runtime)
 		{
 			runtime.size(960, 540);
-			runtime.scaleMode(ScaleMode.SHOW_ALL);
+			// A wider screen, such as a phone's, shows more of the world rather than bars
+			runtime.scaleMode(ScaleMode.EXPAND);
 			runtime.stageAlign(StageAlign.TOP_LEFT);
 		})
+		.rawXml('<window orientation="landscape" if="mobile" />')
 		.asset(AssetRule.texture("art", AssetTextureMode.RAW))
 		.asset(AssetRule.texture("pex", AssetTextureMode.RAW))
 		.asset(AssetRule.copy("effects"))

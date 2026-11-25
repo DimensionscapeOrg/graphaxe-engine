@@ -74,7 +74,7 @@ class PlayState extends GameState
 	override public function create():Void
 	{
 		status = new TextField(300, 40, "Loading", new TextFormat("", 13, 0xFFFFFF, Align.RIGHT, Align.TOP));
-		status.x = 960 - 300 - 12;
+		status.x = camera2D.width - 312;
 		status.y = 10;
 		status.interactive = false;
 		hudRoot.addChild(status);
@@ -124,6 +124,11 @@ class PlayState extends GameState
 		input.bindKeyAxis("walkY", KeyCode.W, KeyCode.S);
 		look();
 		setWeather("Snow", true);
+	}
+
+	override public function resize(width:Float, height:Float):Void
+	{
+		if (status != null) status.x = width - 312;
 	}
 
 	override public function update(delta:Float):Void
@@ -250,7 +255,7 @@ class PlayState extends GameState
 		density = slider(panel, "How many", y + 52, 0.1, 1, 1);
 		hudRoot.addChild(panel);
 
-		var help = new TextField(400, 24, "Arrow keys or drag to walk. Click for a fireball.", new TextFormat("", 13, 0xFFFFFF, Align.LEFT, Align.TOP));
+		var help = new TextField(400, 24, "Arrow keys or drag to walk. Click or tap for a fireball.", new TextFormat("", 13, 0xFFFFFF, Align.LEFT, Align.TOP));
 		help.x = 14;
 		help.y = 270;
 		help.interactive = false;

@@ -8,6 +8,7 @@ import gx.math.Point;
 import gx.math.Rectangle;
 import gx.motion.Juggler;
 import gx.motion.tween.Ease;
+import gx.particles.ParticleEmitterDrawMode;
 import gx.textures.Texture;
 import gx.textures.TextureAtlas;
 import gx.textures.TextureData;
@@ -952,6 +953,10 @@ class ParticleSmoke
 		var simulation = first(world.play(effect(spec)));
 		check(simulation.batch.textureVariants.length == 3 && simulation.batch.blendMode == BlendMode.ADD, "an emitter shows them all");
 		check(simulation.capacity == 2, "and has room for what it asks");
+		check(simulation.batch.drawMode == ParticleEmitterDrawMode.AUTO, "drawn as the runtime can");
+		simulation.effect.dispose();
+		world.drawMode = ParticleEmitterDrawMode.BATCHED;
+		check(first(world.play(effect(spec))).batch.drawMode == ParticleEmitterDrawMode.BATCHED, "or as its world says");
 	}
 
 	/** Particles of an emitter with `actions`, `seconds` on. **/

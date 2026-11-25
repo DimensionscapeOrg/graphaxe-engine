@@ -229,6 +229,33 @@ splash.
 - An emitter's `max` is what its arrays are made for. They are made when it first plays and kept for the next time it
   does, so playing an effect again allocates nothing for its particles.
 
+### What it costs
+
+Milliseconds of the processor's time a frame, at 10,000 particles: moving them, and writing their instances for the
+graphics card. Measured on 2026-12-09 by `tests/ParticleFrameProfile.hx` on a desktop PC (release builds; Chrome for
+the web). The particles were four pixels across, so filling the screen with bigger ones is not in it.
+
+| | Windows | Web |
+| --- | --- | --- |
+| Graphaxe's `ParticleEmitter`, before this engine | 0.02 + 0.30 | 0.03 + 0.40 |
+| `ParticleEmitter`, now | 0.02 + 0.21 | under 0.03 + 0.47 |
+| The engine, doing the same | 0.09 + 0.14 | 0.07 + 0.30 |
+| The engine, doing the sample's snow | 0.38 + 0.12 | 0.80 + 0.30 |
+
+Cost goes up with the count, so the sample's 420 flakes are a twenty-fifth of that. Whole frames of 50,000 took:
+
+| 50,000 particles | Windows | Web | Android emulator |
+| --- | --- | --- | --- |
+| `ParticleEmitter`, now | 1.9 ms | 3.3 ms | 10.9 ms |
+| The engine, doing the same | 2.0 ms | 2.7 ms | 9.3 ms |
+| The engine, doing the sample's snow | 3.5 ms | 6.1 ms | 8.7 ms |
+
+The emulator (API 30, x86_64) ran on the PC's processor and graphics card: it shows the engine working on Android, and
+says nothing of a phone, which has not been tried. One thing to look for there is the cost of instancing. Where the
+emulator drew in software, each instance took 17 µs, and 1,000 particles took most of a frame; drawing
+them as meshes (`world.drawMode = ParticleEmitterDrawMode.BATCHED`) may be quicker on a phone whose graphics chip is as
+poor at it.
+
 ## Writing an action
 
 An action runs once a step, over all of an emitter's particles at once:
