@@ -275,8 +275,8 @@ class GameApplication extends Sprite
 
 	private function onStageResize(event:ResizeEvent):Void
 	{
-		if (!autoResizeToStage || event == null) return;
-		setGameSize(event.width, event.height);
+		// The event has the view's size in the window, which in a scaled mode isn't the stage's
+		if (autoResizeToStage) syncToStageSize();
 	}
 
 	private function removeManagedListeners():Void
