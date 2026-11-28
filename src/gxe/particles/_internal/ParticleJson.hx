@@ -27,6 +27,7 @@ import gxe.particles.actions.Gravity;
 import gxe.particles.actions.KeepInView;
 import gxe.particles.actions.ParticleAction;
 import gxe.particles.actions.Pull;
+import gxe.particles.actions.Pulse;
 import gxe.particles.actions.ScaleOverLife;
 import gxe.particles.actions.SpeedLimit;
 import gxe.particles.actions.Turbulence;
@@ -211,7 +212,8 @@ class ParticleJson
 			case "alpha": new AlphaOverLife(fields.curve());
 			case "scale": new ScaleOverLife(fields.curve());
 			case "color": new ColorOverLife(fields.colors("colors"), fields.times("colors"), fields.ease());
-			case "faceTravel": new FaceTravel(fields.number("textureAngle", 0.0) * DEGREES, fields.number("stretch", 0.0));
+			case "faceTravel": new FaceTravel(fields.number("textureAngle", 0.0) * DEGREES, fields.number("stretch", 0.0), fields.flag("mirror", false));
+			case "pulse": new Pulse(fields.range("rate"), fields.number("least", 0.0));
 			case "flipbook": new Flipbook(fields.number("fps", 0.0), fields.flag("loop", true));
 			case other: fields.fail("type", "there is no action '" + other + "'");
 		};

@@ -114,7 +114,9 @@ class ParticleDataSmoke
 						{"type": "scale", "keys": [1, 2], "ease": "easeOut"},
 						{"type": "color", "colors": ["#FFFFFF", "#000000"]},
 						{"type": "faceTravel", "textureAngle": 90, "stretch": 0.01},
-						{"type": "flipbook", "fps": 12, "loop": false}
+						{"type": "flipbook", "fps": 12, "loop": false},
+						{"type": "faceTravel", "mirror": true},
+						{"type": "pulse", "rate": [0.5, 2], "least": -1}
 					],
 					"children": [{"on": "death", "emitter": "spark", "count": [3, 5], "chance": 0.5, "inherit": 0.2}]
 				},
@@ -132,8 +134,11 @@ class ParticleDataSmoke
 		near(start.angle.max, Math.PI * 0.5, "angles are in degrees");
 		near(start.spin.max, Math.PI * 0.5, "spins too");
 		check(start.colors.join(",") == '${0xFF0000},${0x00FF00}' && start.frame == ParticleFrame.CYCLE && start.mass.max == 3, "its colours");
-		check(rocket.actions.length == 18, "every action");
+		check(rocket.actions.length == 20, "every action");
 		near((cast rocket.actions[16] : FaceTravel).textureAngle, Math.PI * 0.5, "an action's angle");
+		check((cast rocket.actions[18] : FaceTravel).mirror, "an action's flag");
+		var pulse:Pulse = cast rocket.actions[19];
+		check(pulse.rate.min == 0.5 && pulse.rate.max == 2 && pulse.least == -1, "an action's range");
 		near((cast rocket.actions[13] : AlphaOverLife).curve.at(0.05), 0.5, "a curve's times", 0.01);
 		check((cast rocket.actions[14] : ScaleOverLife).curve.at(0.5) > 1.6, "a curve's ease");
 		var child = rocket.children[0];

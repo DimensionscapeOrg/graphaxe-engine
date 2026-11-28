@@ -622,6 +622,46 @@ class ParticleSmoke
 		simulation = run([new FaceTravel(0, 0.01)], 0.1, spec -> spec.start.velocityX = 100);
 		near(simulation.quads.scaleX[0], 2, "the way they are drawn pointing");
 
+		simulation = run([new FaceTravel(0, 0, true)], 0.1, spec ->
+		{
+			spec.start.velocityX = -60;
+			spec.start.velocityY = 80;
+			spec.start.scale = 2;
+		});
+		near(simulation.quads.scaleX[0], -2, "or they turn over to face left");
+		near(simulation.quads.scaleY[0], 2, "and stand up still");
+		near(simulation.rotation[0], 0, "and don't tilt");
+		simulation.velocityX[0] = 2;
+		simulation.world.update(FRAME);
+		near(simulation.quads.scaleX[0], -2, "until they go right, and not for a wobble");
+		simulation.velocityX[0] = 60;
+		simulation.world.update(FRAME);
+		near(simulation.quads.scaleX[0], 2, "and back again");
+
+		simulation = run([new Pulse(1, 0.2)], 0.0, spec ->
+		{
+			spec.start.alpha = 0.5;
+			spec.start.life = 9;
+		}, FRAME, 50);
+		var dimmest = 1.0, brightest = 0.0, apart = 0.0;
+		for (_ in 0...60)
+		{
+			simulation.world.update(1 / 60);
+			for (index in 0...50)
+			{
+				dimmest = Math.min(dimmest, simulation.quads.alpha[index]);
+				brightest = Math.max(brightest, simulation.quads.alpha[index]);
+				apart = Math.max(apart, Math.abs(simulation.quads.alpha[index] - simulation.quads.alpha[0]));
+			}
+		}
+		near(dimmest, 0.1, "a pulse dims to its least", 5e-3);
+		near(brightest, 0.5, "and brightens to what they were born", 5e-3);
+		check(apart > 0.3, "each in its own time");
+		simulation = run([new Pulse([0.5, 2], -1)], 0.5, spec -> spec.start.life = 9, FRAME, 200);
+		var out = 0;
+		for (index in 0...200) if (simulation.quads.alpha[index] == 0) out++;
+		check(out > 70 && out < 130, "or goes out, for half of it: " + out + " of 200");
+
 		var sheet = page(64, 16);
 		var frames = [for (index in 0...4) sheet.subTexture(new Rectangle(index * 16, 0, 16, 16))];
 		simulation = run([new Flipbook(10)], 0.55, spec -> flipbook(spec, frames));

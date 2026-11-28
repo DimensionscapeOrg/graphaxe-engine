@@ -181,7 +181,8 @@ together), `scale`, `rotation`, `spin`, `alpha`, `color` (one, or a list to pick
 | `keepInView` | `margin` | Sends one that leaves a side of the view in at the other. |
 | `alpha`, `scale` | `keys`, `ease` | Over their lives, times how they were born. |
 | `color` | `colors`, `ease` | Over their lives, tinting how they were born. |
-| `faceTravel` | `textureAngle`, `stretch` | Points them the way they go, and stretches them by their speed. |
+| `pulse` | `rate`, `least` | Brightens and dims them, `rate` times a second, each in its own time. Below 0, `least` has them out for part of it. |
+| `faceTravel` | `textureAngle`, `stretch`, `mirror` | Points them the way they go, and stretches them by their speed. `mirror` turns them over to face left or right instead. |
 | `flipbook` | `fps`, `loop` | Plays their frames; once through a life without `fps`. |
 
 A bounce's `line` is `[x1, y1, x2, y2]`, its `box` `[x, y, width, height]` about its middle, its `circle`
