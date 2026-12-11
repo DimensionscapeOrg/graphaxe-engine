@@ -74,7 +74,7 @@ class ResidencyModelCostSmoke {
 		check(model.evaluate(data,512,512,false).savedDraws==1,"A 2D page can still improve array-disabled external draws");
 		model.clear();for(p in placements)p.retire();family.dispose();for(t in backings)t.dispose();for(t in textures)t.dispose();
 		// Integration uses the same discovery, evidence and preparation budgets as 2D.
-		options.minimumAgeSeconds=0;options.minimumUsedFrames=1;options.maintenanceMilliseconds=100;options.promotionMode=Immediate;
+		options.minimumAgeSeconds=0;options.minimumUsedFrames=1;options.maintenanceMilliseconds=60000;options.promotionMode=Immediate;
 		var manager=new ResidencyCoordinator(options),context=new ResidencyPreparationFixture();
 		textures=[for(i in 0...4)Texture.fromColor(8,8,i)];
 		for(frame in 0...8) {

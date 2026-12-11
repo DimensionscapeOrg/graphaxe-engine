@@ -1,0 +1,11 @@
+{
+  "hxml": "test-engine.hxml",
+  "mutate": [
+    "src/gxe/**/*.hx",
+    "!src/gxe/_internal/GameObjectBuilder.hx",
+    "!src/gxe/physics/two/backends/box2dnative/**"
+  ],
+  "testSelection": "method",
+  "concurrency": 8,
+  "reportDir": "reports"
+}

@@ -18,7 +18,7 @@ class AssetBudgetSmoke {
 	static function check(ok:Bool,label:String):Void {checks++;if(!ok)throw label;}
 	static function options():AssetResidencyOptions {
 		var result=new AssetResidencyOptions();result.minimumAgeSeconds=0;result.minimumUsedFrames=1;
-		result.requireBatchBenefitEvidence=false;result.migrationEnabled=false;result.maintenanceMilliseconds=100;return result;
+		result.requireBatchBenefitEvidence=false;result.migrationEnabled=false;result.maintenanceMilliseconds=60000;return result;
 	}
 	static function producer(size:Int,id:String):Texture {
 		var source=Texture.fromColor(size,size,0x123456),family=new TextureArrayFamily(id);

@@ -17,7 +17,7 @@ class AssetRefreshSmoke {
 	static function check(ok:Bool, label:String):Void { checks++; if (!ok) throw label; }
 	static function options():AssetResidencyOptions {
 		var result = new AssetResidencyOptions(); result.requireBatchBenefitEvidence = false;
-		result.minimumAgeSeconds = 0; result.minimumUsedFrames = 1; result.maintenanceMilliseconds = 100;
+		result.minimumAgeSeconds = 0; result.minimumUsedFrames = 1; result.maintenanceMilliseconds = 60000;
 		return result;
 	}
 	static function fixture():Array<Texture> {

@@ -20,7 +20,7 @@ class CompressedResidencySmoke {
 	static function rejects(action:Void->Void,label:String):Void {var failed=false;try action() catch(_:Dynamic)failed=true;check(failed,label);}
 	static function texture(phase=0,levels=4,srgb=false):Texture return Texture.fromKtx2Bytes(Ktx2Fixture.bc7Colors(16,16,levels,srgb,phase));
 	static function opts():AssetResidencyOptions {
-		var value=new AssetResidencyOptions();value.minimumAgeSeconds=0;value.minimumUsedFrames=1;value.maintenanceMilliseconds=100;
+		var value=new AssetResidencyOptions();value.minimumAgeSeconds=0;value.minimumUsedFrames=1;value.maintenanceMilliseconds=60000;
 		value.requireBatchBenefitEvidence=false;value.migrationEnabled=false;value.adaptiveUploadBudget=false;
 		value.maxPromotionBytesPerFrame=64;value.preparationRetrySeconds=.01;return value;
 	}

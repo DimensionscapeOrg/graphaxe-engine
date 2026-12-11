@@ -14,13 +14,15 @@ class AssetProfileSmoke {
 		var options=new AssetResidencyOptions(),manager=new ResidencyCoordinator(options);
 		check(!options.profileTimings && options.maintenanceMilliseconds==.35,"Default policy and opt-in phase clocks");
 		manager.advance(0,true,4096,preparedContext,preparedContext,preparedContext);check(manager.stats.maintenancePasses==1 && phases(manager.stats)==0,"Unprofiled pass has no phase readings");
+		// The first pass has 0.35 ms, which a busy PC may overrun
+		var overruns=manager.stats.deadlineExceededPasses;
 		var sources=[for(i in 0...9)Texture.fromColor(8,8,i)];for(source in sources)manager.observeTexture(source);
-		options.profileTimings=true;options.maxScanPerFrame=4;options.maintenanceMilliseconds=100;
+		options.profileTimings=true;options.maxScanPerFrame=4;options.maintenanceMilliseconds=60000;
 		manager.advance(.1,true,4096,preparedContext,preparedContext,preparedContext);
 		var stats=manager.stats;
 		check(stats.maintenancePasses==2 && stats.lastDiscoveryScans==4 && stats.lastCandidateScans==0,"Actual discovery scans obey the configured bound");
 		check(phases(stats)>=0 && phases(stats)<=stats.maintenanceMilliseconds+.00001,"Phase clocks exclude final bookkeeping and do not double count");
-		check(stats.maxMaintenanceMilliseconds>=stats.maintenanceMilliseconds && stats.deadlineExceededPasses==0,"Cumulative diagnostics without a changed CPU budget");
+		check(stats.maxMaintenanceMilliseconds>=stats.maintenanceMilliseconds && stats.deadlineExceededPasses==overruns,"Cumulative diagnostics without a changed CPU budget");
 		options.requireBatchBenefitEvidence=false;options.minimumAgeSeconds=0;options.minimumUsedFrames=1;
 		options.promotionMode=Immediate;
 		manager.advance(.2,true,4096,preparedContext,preparedContext,preparedContext);

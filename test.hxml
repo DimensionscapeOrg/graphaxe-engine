@@ -1,0 +1,4 @@
+# All tests that need no graphics card. Run either half alone with test-engine.hxml or test-compile-fail.hxml.
+test-engine.hxml
+--next
+test-compile-fail.hxml

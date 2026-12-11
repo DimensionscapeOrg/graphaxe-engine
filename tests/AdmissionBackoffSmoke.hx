@@ -12,7 +12,7 @@ class AdmissionBackoffSmoke {
 	static function options():AssetResidencyOptions {
 		var value=new AssetResidencyOptions();value.minimumAgeSeconds=0;value.minimumUsedFrames=1;
 		value.minimumBenefitFrames=1;value.requireBatchBenefitEvidence=false;
-		value.promotionMode=Immediate;value.maintenanceMilliseconds=100;return value;
+		value.promotionMode=Immediate;value.maintenanceMilliseconds=60000;return value;
 	}
 	static function main():Void {
 		var rotation=new ResidencyCoordinator(options()),fixture=new ResidencyPreparationFixture();

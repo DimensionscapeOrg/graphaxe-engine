@@ -61,7 +61,7 @@ class InputTouchSmoke
 		var names = ["buttonUp", "buttonDown", "buttonLeft", "buttonRight"];
 		for (index in 0...4)
 		{
-			var button = new VirtualButton();
+			var button = new VirtualButton(false);
 			button.setSize(56, 56);
 			button.x = places[index][0];
 			button.y = places[index][1];
@@ -143,7 +143,7 @@ class InputTouchSmoke
 	static function stickAxesAndDirections():Void
 	{
 		var p = phone();
-		var stick = new VirtualStick();
+		var stick = new VirtualStick(false);
 		stick.x = 300;
 		stick.y = 200;
 		stick.deadZone = 0.0;
@@ -287,7 +287,7 @@ private class Phone
 	public var stage:Stage;
 	public var processor:PointerProcessor;
 	public var input:InputManager;
-	public var dpad:VirtualDPad = new VirtualDPad();
+	public var dpad:VirtualDPad = new VirtualDPad(false);
 	public var buttons:Array<VirtualButton> = [];
 
 	public function new(stage:Stage, processor:PointerProcessor, input:InputManager)

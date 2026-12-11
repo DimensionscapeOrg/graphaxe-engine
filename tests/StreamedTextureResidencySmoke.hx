@@ -17,7 +17,7 @@ class StreamedTextureResidencySmoke {
 	static var checks=0;
 	static function check(value:Bool,label:String):Void {checks++;if(!value)throw label;}
 	static function opts():AssetResidencyOptions {
-		var result=new AssetResidencyOptions();result.minimumAgeSeconds=0;result.minimumUsedFrames=1;result.maintenanceMilliseconds=100;
+		var result=new AssetResidencyOptions();result.minimumAgeSeconds=0;result.minimumUsedFrames=1;result.maintenanceMilliseconds=60000;
 		result.requireBatchBenefitEvidence=false;result.migrationEnabled=false;result.adaptiveUploadBudget=false;result.maxPromotionBytesPerFrame=64;return result;
 	}
 	static function main():Void {

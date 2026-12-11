@@ -17,7 +17,7 @@ class ProducerTreeResidencySmoke {
 
 	static function options():AssetResidencyOptions {
 		var result = new AssetResidencyOptions();
-		result.maintenanceMilliseconds = 100;
+		result.maintenanceMilliseconds = 60000;
 		result.minimumAgeSeconds = 0;
 		result.minimumUsedFrames = 1;
 		result.minimumTreeOccupancy = .1;

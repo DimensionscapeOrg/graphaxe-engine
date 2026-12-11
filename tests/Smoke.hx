@@ -338,6 +338,21 @@ class Smoke
 {
 	public static function main():Void
 	{
+		objectsAndUtilities();
+		tiles();
+		tilePathfinding();
+		navigationPathfinding();
+		physics();
+		cameras();
+		stateHosts();
+		stateServices();
+		stateTransitions();
+		gameEntryPoint();
+		displayObjects3D();
+	}
+
+	static function objectsAndUtilities():Void
+	{
 		var baseObject = new SmokeBaseObject();
 		baseObject.inner = "smoke";
 		var typedBaseObject = new SmokeBaseObject<Int>();
@@ -484,7 +499,10 @@ class Smoke
 		{
 			throw "Shortcut-surface smoke failure.";
 		}
+	}
 
+	static function tiles():Void
+	{
 		var tileTexture = Texture.fromColor(16, 16, Color.WHITE);
 		var tileSet = Tileset.fromTextureGrid(tileTexture, 8, 8);
 		var tileMap = new TileMap(8, 8, 4, 4);
@@ -518,7 +536,10 @@ class Smoke
 		{
 			throw "Tile utility smoke failure.";
 		}
+	}
 
+	static function tilePathfinding():Void
+	{
 		var navTexture = Texture.fromColor(40, 40, Color.WHITE);
 		var navTileSet = Tileset.fromTextureGrid(navTexture, 8, 8);
 		var navTileMap = new TileMap(8, 8, 4, 4);
@@ -540,7 +561,10 @@ class Smoke
 		{
 			throw "Tile pathfinding smoke failure.";
 		}
+	}
 
+	static function navigationPathfinding():Void
+	{
 		var navGraph = new NavGraph3D();
 		var nodeA = navGraph.addNode(0.0, 0.0, 0.0);
 		var nodeB = navGraph.addNode(1.0, 0.0, 0.0);
@@ -562,7 +586,10 @@ class Smoke
 		{
 			throw "3D pathfinding smoke failure.";
 		}
+	}
 
+	static function physics():Void
+	{
 		var nativeBackendCompiled = false;
 		#if (cpp && gxe_box2d_native)
 		nativeBackendCompiled = true;
@@ -676,7 +703,10 @@ class Smoke
 			throw "2D physics shared API smoke failure.";
 		}
 		physicsWorld.destroy();
+	}
 
+	static function cameras():Void
+	{
 		var camera2D = new Camera2D(16.0, 24.0, 320.0, 180.0, 2.0);
 		var focusCamera = new Camera2D(0.0, 0.0, 320.0, 180.0, 2.0);
 		focusCamera.focusOn(200.0, 120.0);
@@ -691,6 +721,8 @@ class Smoke
 		followHelper.follow(followTarget, CameraFollowStyle2D.TOPDOWN, 1.0);
 		followHelper.snapToTarget();
 		followTarget.x = 480.0;
+		// TOPDOWN keeps a dead zone 80 square in the middle, from (120, 50), as Flixel's does: the camera moves no further than
+		// brings the target's far edge onto the zone's, so 480 + 32 - 200 = 312 and 200 + 32 - 130 = 102
 		followHelper.update(1.0 / 60.0);
 		var effectsCamera = new Camera2D(10.0, 20.0, 320.0, 180.0, 1.0);
 		var effects = new CameraEffects(effectsCamera);
@@ -717,7 +749,7 @@ class Smoke
 		if (focusCamera.scrollX != 40.0 || focusCamera.scrollY != 30.0 || focusCamera.viewX != 120.0 || focusCamera.viewY != 75.0
 			|| camera2D.viewWidth != 160.0 || camera2D.viewHeight != 90.0 || camera2D.scrollX != 0.0 || camera2D.scrollY != 400.0
 			|| camera2DRect.width != 160.0 || camera2DRect.height != 90.0 || camera2D.viewRight != camera2D.viewX + camera2D.viewWidth
-			|| followCamera.scrollX != 176.0 || followCamera.scrollY != 126.0
+			|| followCamera.scrollX != 312.0 || followCamera.scrollY != 102.0
 			|| effectsCamera.x != 10.0 || effectsCamera.y != 20.0 || effects.flashAlpha != 0.0 || effects.fadeAlpha != 0.0 || effects.shakeOffset.x != 0.0 || effects.shakeOffset.y != 0.0
 			|| lookCamera.rotationX != 0.0 || lookCamera.rotationY != 0.0
 			|| orbitCamera.z != -520.0 || orbitCamera.rotationY != 0.0
@@ -725,7 +757,10 @@ class Smoke
 		{
 			throw "Camera smoke failure.";
 		}
+	}
 
+	static function stateHosts():Void
+	{
 		var stateHost = new GameStateHost();
 		var playState = new SmokeState();
 		playState.obscuresBelow = true;
@@ -748,6 +783,7 @@ class Smoke
 		stateHost.update(1.0 / 60.0);
 		stateHost.popState();
 		stateHost.update(1.0 / 60.0);
+		// The middle of the view is the scroll and half the viewport, whatever the zoom: 100 + 160 and 40 + 90
 		if (stateHost.currentState != playState || stateHost.numStates != 1 || playState.createCount != 1 || playState.enterCount != 1
 			|| playState.pauseCount != 1 || playState.resumeCount != 1 || playState.updateCount != 2 || playState.resizeCount != 1
 			|| pauseState.createCount != 1 || pauseState.enterCount != 1 || pauseState.exitCount != 1 || pauseState.updateCount != 1
@@ -758,12 +794,15 @@ class Smoke
 			|| playFxLayer.parent != playState.overlayRoot
 			|| playState.camera2D.width != 320.0 || playState.camera2D.height != 180.0
 			|| playState.contentRoot.x != 172.0 || playState.contentRoot.y != 98.0
-			|| playState.contentRoot.pivotX != 180.0 || playState.contentRoot.pivotY != 85.0
+			|| playState.contentRoot.pivotX != 260.0 || playState.contentRoot.pivotY != 130.0
 			|| playState.contentRoot.scaleX != 2.0 || playState.contentRoot.scaleY != 2.0)
 		{
 			throw "State system smoke failure.";
 		}
+	}
 
+	static function stateServices():Void
+	{
 		var serviceHost = new GameStateHost();
 		var serviceState = new SmokeState();
 		var serviceOverlay = new SmokeState();
@@ -788,7 +827,10 @@ class Smoke
 		{
 			throw "State service cleanup smoke failure.";
 		}
+	}
 
+	static function stateTransitions():Void
+	{
 		var transitionHost = new GameStateHost();
 		var stateA = new SmokeState();
 		var stateB = new SmokeState();
@@ -816,7 +858,10 @@ class Smoke
 		{
 			throw "State destroy context smoke failure.";
 		}
+	}
 
+	static function gameEntryPoint():Void
+	{
 		var entryEngine = new Engine();
 		entryEngine.input.bindKeyAction("jump", KeyCode.SPACE);
 		entryEngine.input.bindGamepadAction("jump", 0);
@@ -860,7 +905,10 @@ class Smoke
 		{
 			throw "Game entrypoint disposal smoke failure.";
 		}
+	}
 
+	static function displayObjects3D():Void
+	{
 		var renderView = new RenderView(128.0, 128.0);
 		renderView.renderViewMode = RenderViewMode.AUTO;
 

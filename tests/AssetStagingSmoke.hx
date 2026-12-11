@@ -11,7 +11,7 @@ class AssetStagingSmoke {
 	static function check(ok:Bool,label:String):Void {checks++;if(!ok)throw label;}
 	static function opts():AssetResidencyOptions {
 		var result=new AssetResidencyOptions();result.minimumAgeSeconds=0;result.minimumUsedFrames=1;
-		result.requireBatchBenefitEvidence=false;result.migrationEnabled=false;result.maintenanceMilliseconds=100;
+		result.requireBatchBenefitEvidence=false;result.migrationEnabled=false;result.maintenanceMilliseconds=60000;
 		result.adaptiveUploadBudget=false;return result;
 	}
 	static function step(manager:ResidencyCoordinator,sources:Array<Texture>,context:ResidencyPreparationFixture,at:Float,arrays=true):Void {

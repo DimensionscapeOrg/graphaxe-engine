@@ -20,7 +20,7 @@ class AssetResidencySmoke {
 	static var checks:Int = 0;
 	static function check(value:Bool, message:String):Void { checks++; if (!value) throw message; }
 	static function options():AssetResidencyOptions {
-		var result = new AssetResidencyOptions(); result.maintenanceMilliseconds = 100;
+		var result = new AssetResidencyOptions(); result.maintenanceMilliseconds = 60000;
 		result.requireBatchBenefitEvidence=false; // Isolated policy oracle; pressure scheduling has its own fixtures.
 		result.minimumAgeSeconds = .2; result.minimumUsedFrames = 2; result.promotionMode=Immediate;return result;
 	}

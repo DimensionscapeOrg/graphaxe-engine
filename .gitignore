@@ -38,3 +38,7 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Mutation testing
+/reports/
+/.hxmutate*/

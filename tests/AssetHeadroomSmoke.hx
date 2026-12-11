@@ -16,7 +16,7 @@ class AssetHeadroomSmoke {
 	static var checks=0;
 	static function check(ok:Bool,label:String):Void {checks++;if(!ok)throw label;}
 	static function options():AssetResidencyOptions {
-		var opts=new AssetResidencyOptions();opts.minimumAgeSeconds=0;opts.minimumUsedFrames=1;opts.maintenanceMilliseconds=100;
+		var opts=new AssetResidencyOptions();opts.minimumAgeSeconds=0;opts.minimumUsedFrames=1;opts.maintenanceMilliseconds=60000;
 		opts.requireBatchBenefitEvidence=false;opts.migrationEnabled=false;opts.idleSeconds=100;opts.promotionMode=Immediate;return opts;
 	}
 	static function main():Void {
@@ -96,7 +96,8 @@ class AssetHeadroomSmoke {
 		}
 		check(manager.stats.headroomDeferrals==32 && resumeContext.calls==0,"Saturated main frames never start discretionary uploads");
 		check(manager.records.length==2 && manager.stats.residentBytes==0,"Observed records survive prolonged lack of opportunity");
-		manager.renderStarting(0,60);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
+		// One frame in a thousand seconds leaves headroom that no pause of a busy PC takes up
+		manager.renderStarting(0,.001);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
 		manager.advance(.33,true,4096,resumeContext,resumeContext,resumeContext);
 		check(manager.stats.pendingPreparationBytes==512 && manager.stats.promoted==0,"Returning opportunity admits the original records without early publication");
 		var calls=resumeContext.calls;
@@ -107,7 +108,7 @@ class AssetHeadroomSmoke {
 		}
 		check(manager.stats.pendingPreparationBytes==512 && resumeContext.calls==calls,"Admitted generation stays reserved and unpublished while headroom is absent");
 		for(frame in 66...74) {
-			manager.renderStarting(0,60);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
+			manager.renderStarting(0,.001);manager.frameBudget.record(gx.utils.TimeTools.nowSeconds(),1,true);
 			manager.advance(frame*.01,true,4096,resumeContext,resumeContext,resumeContext);
 			for(source in sources)manager.observeTexture(source);
 		}

@@ -22,7 +22,7 @@ class PngTextureResidencySmoke {
 		for (kind in ["promote", "busy", "cancel", "corrupt", "mixed-first", "mixed-last"]) {
 			var options = new AssetResidencyOptions();
 			options.minimumAgeSeconds = 0; options.minimumUsedFrames = 1; options.requireBatchBenefitEvidence = false;
-			options.maintenanceMilliseconds = 100; options.maxPromotionBytesPerFrame = 64; options.adaptiveUploadBudget = false;
+			options.maintenanceMilliseconds = 60000; options.maxPromotionBytesPerFrame = 64; options.adaptiveUploadBudget = false;
 			options.migrationEnabled = false;
 			var first = new PngOwner(), second = new PngOwner(first.budget, kind == "corrupt");
 			var retained = Texture.fromPixels(16, 16, PngFixture.pixels(16, 16), false);

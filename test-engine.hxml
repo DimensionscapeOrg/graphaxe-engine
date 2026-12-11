@@ -1,0 +1,15 @@
+# The engine's checks that need no graphics card, on Neko.
+-cp src
+-cp tests
+-lib graphaxe
+-lib lime
+-lib emitter
+-lib utest
+-D graphaxe_generated_project_runtime
+-D disable_cffi
+-D nocffi
+-D lime-opengl
+-D UTEST_PRINT_TESTS
+-main EngineTestMain
+-neko bin/test/engine-tests.n
+--cmd neko bin/test/engine-tests.n

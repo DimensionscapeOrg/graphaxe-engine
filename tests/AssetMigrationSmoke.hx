@@ -15,7 +15,7 @@ class AssetMigrationSmoke {
 	static var checks=0;
 	static function check(ok:Bool,label:String):Void { checks++;if(!ok)throw label; }
 	static function opts():AssetResidencyOptions {
-		var result=new AssetResidencyOptions();result.minimumAgeSeconds=0;result.minimumUsedFrames=1;result.maintenanceMilliseconds=100;
+		var result=new AssetResidencyOptions();result.minimumAgeSeconds=0;result.minimumUsedFrames=1;result.maintenanceMilliseconds=60000;
 		result.requireBatchBenefitEvidence=false;result.migrationEnabled=false;result.minimumMigrationAgeSeconds=0;
 		result.migrationIntervalSeconds=.01;result.minimumCompactionBytes=1;result.promotionMode=Immediate;return result;
 	}

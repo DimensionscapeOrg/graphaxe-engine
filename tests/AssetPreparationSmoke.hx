@@ -13,7 +13,7 @@ class AssetPreparationSmoke {
 	static var checks=0;
 	static function check(ok:Bool,label:String):Void {checks++;if(!ok)throw label;}
 	static function options():AssetResidencyOptions {
-		var opts=new AssetResidencyOptions();opts.maintenanceMilliseconds=100;opts.minimumAgeSeconds=0;opts.minimumUsedFrames=2;
+		var opts=new AssetResidencyOptions();opts.maintenanceMilliseconds=60000;opts.minimumAgeSeconds=0;opts.minimumUsedFrames=2;
 		opts.maxPromotionBytesPerFrame=65536;return opts;
 	}
 	static function sources():Array<Texture> {

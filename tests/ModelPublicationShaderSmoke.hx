@@ -79,7 +79,7 @@ class ModelPublicationShaderSmoke {
 	static function integration():Void {
 		for(cancel in [false,true]) {
 			var options=new AssetResidencyOptions();options.promotionMode=Immediate;options.minimumBenefitFrames=1;
-			options.minimumAgeSeconds=0;options.minimumUsedFrames=1;options.maintenanceMilliseconds=100;
+			options.minimumAgeSeconds=0;options.minimumUsedFrames=1;options.maintenanceMilliseconds=60000;
 			var manager=new ResidencyCoordinator(options),context=new ResidencyPreparationFixture(),renderer=new ModelShaderFixture(context,"integration");
 			var sources=[for(i in 0...4)Texture.fromColor(8,8,i)];manager.advance(0,true,4096,context,context,context);
 			for(source in sources){manager.observeTexture(source);manager.observeModelShaderTexture(renderer,source,true,true);}

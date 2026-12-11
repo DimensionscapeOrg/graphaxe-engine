@@ -1,0 +1,12 @@
+# One of the builds CompileFailTestMain starts; it adds `-main`.
+-cp src
+-cp tests
+-lib graphaxe
+-lib lime
+-lib emitter
+-D graphaxe_generated_project_runtime
+-D disable_cffi
+-D nocffi
+-D lime-opengl
+-neko bin/test/compile-fail.n
+--no-output

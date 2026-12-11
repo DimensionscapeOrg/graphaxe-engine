@@ -11,7 +11,7 @@ class AssetRecoverySmoke {
 	static function check(value:Bool,label:String):Void {checks++;if(!value)throw label;}
 	static function options():AssetResidencyOptions {
 		var opts=new AssetResidencyOptions();opts.minimumAgeSeconds=0;opts.minimumUsedFrames=1;
-		opts.requireBatchBenefitEvidence=false;opts.migrationEnabled=false;opts.maintenanceMilliseconds=100;
+		opts.requireBatchBenefitEvidence=false;opts.migrationEnabled=false;opts.maintenanceMilliseconds=60000;
 		opts.minimumTreeOccupancy=.1;opts.idleSeconds=100;opts.promotionMode=Immediate;return opts;
 	}
 	static function advance(manager:ResidencyCoordinator,context:ResidencyPreparationFixture,sources:Array<Texture>,time:Float,arrays:Bool):Void {

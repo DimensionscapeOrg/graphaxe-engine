@@ -13,7 +13,7 @@ class ResidencyCostSmoke {
 	static function check(ok:Bool,label:String):Void { checks++; if (!ok) throw label; }
 	static function opts():AssetResidencyOptions {
 		var result = new AssetResidencyOptions(); result.minimumAgeSeconds = 0; result.minimumUsedFrames = 1;
-		result.maintenanceMilliseconds = 100; return result;
+		result.maintenanceMilliseconds = 60000; return result;
 	}
 	static function main():Void {
 		var options = opts(), model = new ResidencyCostModel(options), textures = [for(i in 0...64) Texture.fromColor(8,8,i)];

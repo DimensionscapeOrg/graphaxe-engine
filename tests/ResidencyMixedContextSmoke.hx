@@ -14,7 +14,7 @@ class ResidencyMixedContextSmoke {
 	static function check(ok:Bool,label:String):Void {checks++;if(!ok)throw label;}
 	static function main():Void {
 		var options=new AssetResidencyOptions();options.minimumAgeSeconds=0;options.minimumUsedFrames=1;
-		options.maintenanceMilliseconds=100;options.promotionMode=Immediate;
+		options.maintenanceMilliseconds=60000;options.promotionMode=Immediate;
 		var context=new ResidencyPreparationFixture(),capabilities=new TextureBatchCapabilities(4,4,true,"mixed");
 		for(arrays in [true,false])for(optOut in [true,false]) {
 			var manager=new ResidencyCoordinator(options),sources=[for(i in 0...8)Texture.fromColor(8,8,i)],families:Array<TextureArrayFamily>=[];

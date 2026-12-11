@@ -26,7 +26,7 @@ class StatsMetricsSmoke {
 	static function tick(stage:Stage):Void { stage.advanceEnterFrame(.001); stage.advanceRender(); }
 	static function runtime():GraphaxeRuntime {
 		var result:GraphaxeRuntime = Type.createEmptyInstance(GraphaxeRuntime);
-		result.renderFrameIndex = 10; result.renderFrameActive = true;
+		result.renderFrameIndex = 10; result.mainRenderWorkActive = true; result.explicitRenderDepth = 0;
 		return result;
 	}
 	static function main():Void {
@@ -58,7 +58,7 @@ class StatsMetricsSmoke {
 		firstRuntime.renderFrameIndex++;
 		check(first.getRows()[0].value == "0", "Cached/hidden views never report stale draws");
 		counters.beginFrame(11); check(counters.draws == 0 && counters.uploadBytes == 0 && counters.cpuUs == 0, "Next frame resets all counts");
-		firstRuntime.renderFrameActive = false; check(RenderStats3D.forRuntime(firstRuntime) == null, "Explicit offscreen capture excluded"); firstRuntime.renderFrameActive = true;
+		firstRuntime.explicitRenderDepth = 1; check(RenderStats3D.forRuntime(firstRuntime) == null, "Explicit offscreen capture excluded"); firstRuntime.explicitRenderDepth = 0;
 		first.setActive(false); first.setActive(false); check(RenderStats3D.forRuntime(firstRuntime) == counters, "One observer keeps counters alive");
 		observer.setActive(false); check(RenderStats3D.forRuntime(firstRuntime) == null, "Final observer removes collector"); second.setActive(false);
 		first.setActive(true); check(first.stats != counters, "Reactivation cannot leak old frame statistics"); first.setActive(false);
