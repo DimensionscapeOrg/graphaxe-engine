@@ -169,7 +169,7 @@ class BuildDocs {
 	}
 
 	static function resolveDoxInstall(repoRoot:String):DoxInstall {
-		var siblingRoot = normalizeDirectory(Path.join([Path.directory(repoRoot), "graphaxe-dox"]));
+		var siblingRoot = normalizeDirectory(Path.join([Path.directory(Path.removeTrailingSlashes(repoRoot)), "graphaxe-dox"]));
 		if (FileSystem.exists(siblingRoot) && FileSystem.exists(Path.join([siblingRoot, "run.n"]))) {
 			return {
 				label: "graphaxe-dox",
