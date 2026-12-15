@@ -355,6 +355,21 @@ class Body2D
 		return _gravityScale;
 	}
 
+	/**
+	 * Takes over from the simulation where the body is and how it moves, for when its world is about to let go of it.
+	 * Not that it sleeps, as what it rests on may not be where it goes next.
+	 */
+	@:allow(gxe.physics.two.World2D)
+	private function keepState():Void
+	{
+		_x = x;
+		_y = y;
+		_angle = angle;
+		_velocityX = velocityX;
+		_velocityY = velocityY;
+		_angularVelocity = angularVelocity;
+	}
+
 	@:dox(hide)
 	public function attachToWorld(world:World2D):Void
 	{

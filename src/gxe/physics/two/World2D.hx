@@ -58,6 +58,7 @@ class World2D
 		{
 			if (body != null)
 			{
+				if (body.backendHandle != null) body.keepState();
 				body.detachFromWorld();
 				body.destroy();
 			}
@@ -104,7 +105,11 @@ class World2D
 	{
 		if (body == null || body.world != this) return body;
 
-		if (body.backendHandle != null) backend.destroyBody(body);
+		if (body.backendHandle != null)
+		{
+			body.keepState();
+			backend.destroyBody(body);
+		}
 
 		var index = bodies.indexOf(body);
 		if (index != -1) bodies.splice(index, 1);

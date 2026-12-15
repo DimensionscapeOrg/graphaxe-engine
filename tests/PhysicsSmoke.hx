@@ -131,6 +131,7 @@ class PhysicsSmoke
 		{
 			contactListenersMayChangeTheWorld(kind);
 			contactListenerMayThrow(kind);
+			removedBodyKeepsWhereItWas(kind);
 		}
 	}
 
@@ -205,6 +206,42 @@ class PhysicsSmoke
 		world.step(STEP);
 		check(kind, begins == 2, "the contact after the one that threw is still told: " + begins);
 		world.destroy();
+	}
+
+	/** A body out of a world is as the simulation left it, and goes on from there in the next one. **/
+	static function removedBodyKeepsWhereItWas(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind, 10.0);
+		var body = addCircle(world, 3.0, 0.0);
+		body.angularVelocity = 2.0;
+		for (_ in 0...30) world.step(STEP);
+		var y = body.y;
+		var angle = body.angle;
+		var speed = body.velocityY;
+		check(kind, y > 0.5 && angle > 0.5 && speed > 4.0, "it fell and turned: " + y + ", " + angle + ", " + speed);
+
+		world.removeBody(body);
+		check(kind, body.x == 3.0 && body.y == y && body.angle == angle, "taken out, it is where it fell to: " + body.y);
+		check(kind, body.velocityY == speed && body.angularVelocity > 1.9, "at the speed it had: " + body.velocityY);
+
+		var other = createWorld(kind, 10.0);
+		other.addBody(body);
+		check(kind, Math.abs(body.y - y) < 0.0001 && Math.abs(body.velocityY - speed) < 0.0001, "and in another world it goes on from there");
+
+		other.createBody(BodyType2D.STATIC).setPosition(3.0, 12.0).addBox(10.0, 2.0);
+		body.angularVelocity = 0.0;
+		for (_ in 0...600) other.step(STEP);
+		y = body.y;
+		check(kind, !body.awake && Math.abs(y - 10.0) < 0.1, "it came to rest and sleeps: " + y);
+		other.removeBody(body);
+		world.addBody(body);
+		world.step(STEP);
+		check(kind, body.awake && body.y > y, "where nothing holds it up it falls again");
+
+		y = body.y;
+		world.destroy();
+		other.destroy();
+		check(kind, Math.abs(body.y - y) < 0.0001, "a world that is destroyed leaves its bodies where they were too: " + body.y);
 	}
 
 	static inline var STEP:Float = 1.0 / 60.0;
