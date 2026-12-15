@@ -1,14 +1,15 @@
 {
   "name": "graphaxe-engine",
-  "url": "https://github.com/graphaxe/graphaxe-engine",
+  "url": "https://github.com/DimensionscapeOrg/graphaxe-engine",
   "license": "MPL-2.0",
-  "tags": ["graphaxe", "3d", "engine", "rendering", "view3d"],
-  "description": "Experimental 3D engine and display3d extensions for Graphaxe.",
-  "version": "0.0.1",
+  "tags": ["graphaxe", "game", "engine", "2d", "3d", "physics", "particles"],
+  "description": "A game engine on Graphaxe: game states, input actions, cameras, 2D physics, particles, pathfinding and a 3D display list.",
+  "version": "1.0.0-rc.1",
   "classPath": "src",
-  "releasenote": "Initial scaffold with RenderView, View3D, and basic 3D scene primitives.",
+  "contributors": ["Dimensionscape"],
+  "releasenote": "Graphaxe Engine 1.0.0 release candidate 1: game states, input actions, cameras, composed game objects, 2D physics, particles, pathfinding, and a 3D display list with OBJ and glTF models.",
   "dependencies": {
-    "graphaxe": "",
+    "graphaxe": "1.0.0-rc.1",
     "emitter": "2.0.0"
   }
 }

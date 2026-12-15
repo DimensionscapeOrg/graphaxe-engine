@@ -1,0 +1,18 @@
+# Paths left out of the haxelib package, by the rules of .gitignore. From a checkout next to graphaxe:
+#
+#     haxe -cp ../graphaxe/tools --run PackageHaxelib
+#
+# packages a commit and reads this file; `haxelib submit <folder>` does not read it.
+
+# Repository files
+/.gitattributes
+/.gitignore
+/.haxelibignore
+
+# Tests, and how they are run
+/tests/
+/test*.hxml
+/hxmutate*.json
+
+# What maintainers use
+/tools/
