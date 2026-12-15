@@ -145,6 +145,7 @@ class Shape2D
 		if (body != null && body.world != null && !destroyed)
 		{
 			body.world.backend.recreateShape(this);
+			body.world.contacts.tell();
 		}
 	}
 

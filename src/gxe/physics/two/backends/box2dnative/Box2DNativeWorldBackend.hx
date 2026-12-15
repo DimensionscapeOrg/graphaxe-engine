@@ -52,7 +52,7 @@ class Box2DNativeWorldBackend implements IPhysicsWorld2DBackend
 		#if (cpp && gxe_box2d_native)
 		if (handle <= 0 || delta <= 0.0) return;
 		NativeBox2DBridge.worldStep(handle, delta);
-		dispatchContacts();
+		queueContacts();
 		#end
 	}
 
@@ -502,7 +502,7 @@ class Box2DNativeWorldBackend implements IPhysicsWorld2DBackend
 	}
 
 	#if (cpp && gxe_box2d_native)
-	private function dispatchContacts():Void
+	private function queueContacts():Void
 	{
 		var beginCount = NativeBox2DBridge.worldGetBeginContactCount(handle);
 		for (index in 0...beginCount)
@@ -510,7 +510,7 @@ class Box2DNativeWorldBackend implements IPhysicsWorld2DBackend
 			var shapeA = resolveShape(NativeBox2DBridge.worldGetBeginContactShapeA(handle, index));
 			var shapeB = resolveShape(NativeBox2DBridge.worldGetBeginContactShapeB(handle, index));
 			if (shapeA == null || shapeB == null) continue;
-			world.emitBeginContact(new Contact2D().set(
+			world.contacts.add(new Contact2D().set(
 				world,
 				shapeA.body,
 				shapeB.body,
@@ -521,7 +521,7 @@ class Box2DNativeWorldBackend implements IPhysicsWorld2DBackend
 				NativeBox2DBridge.worldGetBeginContactNormalX(handle, index),
 				NativeBox2DBridge.worldGetBeginContactNormalY(handle, index),
 				NativeBox2DBridge.worldGetBeginContactPointCount(handle, index)
-			));
+			), true);
 		}
 
 		var endCount = NativeBox2DBridge.worldGetEndContactCount(handle);
@@ -530,7 +530,7 @@ class Box2DNativeWorldBackend implements IPhysicsWorld2DBackend
 			var shapeA = resolveShape(NativeBox2DBridge.worldGetEndContactShapeA(handle, index));
 			var shapeB = resolveShape(NativeBox2DBridge.worldGetEndContactShapeB(handle, index));
 			if (shapeA == null || shapeB == null) continue;
-			world.emitEndContact(new Contact2D().set(world, shapeA.body, shapeB.body, shapeA, shapeB));
+			world.contacts.add(new Contact2D().set(world, shapeA.body, shapeB.body, shapeA, shapeB), false);
 		}
 	}
 	#end

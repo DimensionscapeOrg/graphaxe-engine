@@ -111,6 +111,7 @@ class Body2D
 			if (world != null && shape.backendHandle != null) world.backend.destroyShape(shape);
 			shapes.splice(index, 1);
 			shape.detachFromBody();
+			if (world != null) world.contacts.tell();
 		}
 		if (destroyShape && !shape.destroyed) shape.destroy();
 		return shape;
@@ -335,7 +336,11 @@ class Body2D
 	private function set_enabled(value:Bool):Bool
 	{
 		_enabled = value;
-		if (world != null && backendHandle != null) world.backend.setBodyEnabled(this, value);
+		if (world != null && backendHandle != null)
+		{
+			world.backend.setBodyEnabled(this, value);
+			world.contacts.tell();
+		}
 		return _enabled;
 	}
 

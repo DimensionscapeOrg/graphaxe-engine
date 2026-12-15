@@ -4,6 +4,7 @@ import emitter.Emitter;
 import emitter.Events;
 import emitter.Signal1;
 import gx.math.Point;
+import gxe.physics.two._internal.ContactQueue2D;
 import gxe.physics.two._internal.IPhysicsWorld2DBackend;
 import gxe.physics.two._internal.PhysicsBackends2D;
 
@@ -26,6 +27,9 @@ class World2D
 
 	@:dox(hide) public var backend(default, null):IPhysicsWorld2DBackend;
 
+	@:allow(gxe.physics.two)
+	private var contacts:ContactQueue2D;
+
 	private var appliedGravity(default, null):Point;
 
 	public function new(?options:WorldOptions2D)
@@ -35,6 +39,7 @@ class World2D
 		appliedGravity = gravity.clone();
 		bodies = [];
 		events = new Emitter().events;
+		contacts = new ContactQueue2D(this);
 
 		var backendFactory = PhysicsBackends2D.select(this.options.backend);
 		backendKind = backendFactory.kind;
@@ -64,6 +69,7 @@ class World2D
 			backend = null;
 		}
 
+		contacts.clear();
 		events.clear();
 	}
 
@@ -103,6 +109,7 @@ class World2D
 		var index = bodies.indexOf(body);
 		if (index != -1) bodies.splice(index, 1);
 		body.detachFromWorld();
+		contacts.tell();
 
 		if (destroyBody) body.destroy();
 		return body;
@@ -117,11 +124,20 @@ class World2D
 		}
 	}
 
+	/**
+	 * Advances the simulation and then tells the listeners which contacts began and ended.
+	 *
+	 * The simulation is done by then, so a listener may add, move and destroy bodies, or the world itself. A contact
+	 * whose shapes an earlier listener took out isn't told.
+	 *
+	 * @param delta Elapsed time in seconds.
+	 */
 	public function step(delta:Float):Void
 	{
 		if (destroyed || delta <= 0.0) return;
 		syncGravity();
 		backend.step(delta);
+		contacts.tell();
 	}
 
 	public inline function update(delta:Float):Void

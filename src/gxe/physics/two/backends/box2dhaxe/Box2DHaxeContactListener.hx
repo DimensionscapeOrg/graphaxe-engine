@@ -20,15 +20,15 @@ class Box2DHaxeContactListener extends B2ContactListener
 
 	override public function beginContact(contact:B2Contact):Void
 	{
-		dispatch(contact, true);
+		queue(contact, true);
 	}
 
 	override public function endContact(contact:B2Contact):Void
 	{
-		dispatch(contact, false);
+		queue(contact, false);
 	}
 
-	private function dispatch(contact:B2Contact, isBegin:Bool):Void
+	private function queue(contact:B2Contact, isBegin:Bool):Void
 	{
 		var fixtureA = contact.getFixtureA();
 		var fixtureB = contact.getFixtureB();
@@ -63,7 +63,6 @@ class Box2DHaxeContactListener extends B2ContactListener
 		}
 
 		var payload = new Contact2D().set(backend.world, bodyA, bodyB, shapeA, shapeB, pointX, pointY, normalX, normalY, pointCount);
-		if (isBegin) backend.world.emitBeginContact(payload);
-		else backend.world.emitEndContact(payload);
+		backend.world.contacts.add(payload, isBegin);
 	}
 }

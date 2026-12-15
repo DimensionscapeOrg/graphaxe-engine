@@ -1,5 +1,6 @@
 package;
 
+import gxe.physics.two.Body2D;
 import gxe.physics.two.BodyType2D;
 import gxe.physics.two.Material2D;
 import gxe.physics.two.PhysicsBackendKind2D;
@@ -125,5 +126,116 @@ class PhysicsSmoke
 		}
 
 		physicsWorld.destroy();
+
+		for (kind in compiledBackends())
+		{
+			contactListenersMayChangeTheWorld(kind);
+			contactListenerMayThrow(kind);
+		}
+	}
+
+	/** What a listener does to the world is done, though Box2D itself refuses changes in the middle of its step. **/
+	static function contactListenersMayChangeTheWorld(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind);
+		var coin = addCircle(world, 0.0, 0.0);
+		var player = addCircle(world, 1.5, 0.0);
+		var sparkle:Body2D = null;
+		world.onBeginContact(function(_)
+		{
+			coin.destroy();
+			sparkle = addCircle(world, 50.0, 0.0);
+		});
+		world.step(STEP);
+		check(kind, world.bodies.length == 2 && world.bodies.indexOf(coin) < 0, "a listener takes a body out");
+		check(kind, world.pickShapeAt(-0.5, 0.0) == null, "and nothing of it stays behind to collide");
+		check(kind, world.pickBodyAt(1.5, 0.0) == player, "the other one stays");
+		check(kind, sparkle != null && world.pickBodyAt(50.0, 0.0) == sparkle, "a listener adds a body with a shape");
+		world.destroy();
+
+		// One body touches two others, and the first of its contacts ends it
+		world = createWorld(kind);
+		var bullet = addCircle(world, 0.0, 0.0);
+		addCircle(world, -1.5, 0.0, BodyType2D.STATIC);
+		addCircle(world, 1.5, 0.0, BodyType2D.STATIC);
+		var hits = 0;
+		var ends = 0;
+		world.onBeginContact(function(_)
+		{
+			hits++;
+			bullet.destroy();
+		});
+		world.onEndContact(function(contact)
+		{
+			ends++;
+			check(kind, contact.bodyA == bullet || contact.bodyB == bullet, "an end still names the body that is gone");
+		});
+		world.step(STEP);
+		check(kind, hits == 1, "a body that is gone has no more contacts to tell of: " + hits);
+		if (kind == PhysicsBackendKind2D.BOX2DHAXE) check(kind, ends == 1, "and only what began ends: " + ends);
+		world.destroy();
+
+		world = createWorld(kind);
+		addCircle(world, 0.0, 0.0);
+		addCircle(world, 1.5, 0.0);
+		world.onBeginContact(function(_) world.destroy());
+		world.step(STEP);
+		check(kind, world.destroyed, "a listener destroys the world itself");
+	}
+
+	/** A listener's error reaches the caller of `step`, and the world goes on after it. **/
+	static function contactListenerMayThrow(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind);
+		addCircle(world, 0.0, 0.0);
+		addCircle(world, 1.5, 0.0);
+		addCircle(world, 20.0, 0.0);
+		addCircle(world, 21.5, 0.0);
+		var begins = 0;
+		world.onBeginContact(function(_)
+		{
+			begins++;
+			if (begins == 1) throw "listener";
+		});
+		var error:Dynamic = null;
+		try world.step(STEP) catch (caught:Dynamic) error = caught;
+		check(kind, error == "listener", "the error comes out of step: " + error);
+		var late = addCircle(world, 50.0, 0.0);
+		check(kind, world.pickBodyAt(50.0, 0.0) == late, "a body can still be added");
+		world.step(STEP);
+		check(kind, begins == 2, "the contact after the one that threw is still told: " + begins);
+		world.destroy();
+	}
+
+	static inline var STEP:Float = 1.0 / 60.0;
+
+	static function compiledBackends():Array<PhysicsBackendKind2D>
+	{
+		var kinds = [PhysicsBackendKind2D.BOX2DHAXE];
+		#if (cpp && gxe_box2d_native)
+		kinds.push(PhysicsBackendKind2D.BOX2DNATIVE);
+		#end
+		return kinds;
+	}
+
+	static function createWorld(kind:PhysicsBackendKind2D, gravityY:Float = 0.0):World2D
+	{
+		var options = new WorldOptions2D();
+		options.backend = kind;
+		options.setGravity(0.0, gravityY);
+		return new World2D(options);
+	}
+
+	/** A circle of radius 1. **/
+	static function addCircle(world:World2D, x:Float, y:Float, type:BodyType2D = BodyType2D.DYNAMIC):Body2D
+	{
+		var body = world.createBody(type).setPosition(x, y);
+		body.addCircle(1.0);
+		return body;
+	}
+
+	static function check(kind:PhysicsBackendKind2D, condition:Bool, label:String):Void
+	{
+		if (!condition) throw kind + ": " + label;
 	}
 }
