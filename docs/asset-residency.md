@@ -42,10 +42,6 @@ deadline before storage allocation. The reservation stays pending; no native sto
 bytes are acknowledged until they actually exist. `stats.allocationYields` counts these allocation
 continuations. Their CPU cost belongs to allocation timing, not row-upload throughput feedback.
 Existing cancellation, memory ceilings, recovery and complete-generation publication still apply.
-See the [allocation validation](texture-allocation-validation-2026-10-28.md) for phase measurements and
-the limits of cooperative deadlines.
-The [mixed main-frame validation](mixed-asset-frame-validation-2026-10-29.md) covers concurrent text,
-themes, projectiles, real 3D ships, streamed textures, compaction and memory-pressure recovery.
 GL pre-check/setup/storage/verification stay indivisible so a slow pre-check cannot repeatedly
 consume the deadline without making allocation progress.
 
@@ -133,11 +129,8 @@ publication immediately but keeps its allowance until worker cleanup; the produc
 therefore temporarily include cancelled work no longer attached to an active array plan. The
 executor is caller-owned and must outlive its dependent queues/recipes. When explicitly
 enabled, GXE's queue owns its one worker until runtime disposal; an explicit GX queue
-still borrows its executor. See [native background validation](png-background-validation-2026-10-17.md).
-The [worker tuning follow-up](png-worker-tuning-2026-10-18.md) documents explicit strip/concurrency
-choices and controlled read-latency tests. First-strip decode now overlaps owner allocation; it
-does not change the shared limits. GXE's later runtime-loading integration keeps
-background execution opt-in, with a 128 KiB mailbox when enabled.
+still borrows its executor. First-strip decode overlaps owner allocation; it does not change the
+shared limits. Background execution is opt-in, with a 128 KiB mailbox when enabled.
 The GL adapter shares one lazy 64 KiB reload strip
 across array jobs, reported separately as `inspectMemory().context.stagingCpuBytes`; it does not
 count as a retained managed/source payload. Metadata/provider overhead and the original stream's
@@ -151,9 +144,7 @@ The producer revokes the recipe on release or generation loss; placements declin
 and retained scene commands are invalidated. Only the original stream/queue owns its source
 texture and context recovery. Reload inputs must remain immutable during the recipe's lifetime;
 same-layout on-disk replacement is not an asset reload protocol. Compatible resident compressed
-originals can now use the optional native GL image-copy path described in
-[compressed copy validation](compressed-texture-copy-2026-10-20.md); all other sources retain
-bounded reloads. Neither path uses production readback or decompression. GPU-only sources without a valid recipe and formats/devices without
+originals can use an optional native GL image copy; all other sources retain bounded reloads. Neither path uses production readback or decompression. GPU-only sources without a valid recipe and formats/devices without
 immutable compressed array storage remain original; there is no CPU-atlas fallback. Existing mixed raw/array
 transition limitations still apply: no observed sampler-capacity evidence means no default
 promotion, even when the scene has many separate draws.
@@ -168,11 +159,6 @@ declines a mixed retained/streamed cohort regardless of ordering. The source-cap
 and `supportsTextureArraySource` query replace the earlier compressed-only names; custom
 compressed adapters need to implement this generalized metadata-only query. Unknown/unreloadable
 GPU sources still remain on their original backing.
-
-The [real-frame compressed comparison](compressed-texture-live-validation-2026-10-24.md) exercises
-normal engine hooks, alternating copy/reload bursts, partial cancellation and logical context
-recovery. Copies avoid promotion-time reopens, but allocation/driver and non-residency frame
-outliers remain. Loading defaults and budget guards are unchanged.
 
 Native desktop Lime must include the corrected `compressedTexImage3D` and
 `compressedTexSubImage3D` bindings. Older bindings incorrectly compiled those calls only for
@@ -627,16 +613,9 @@ cross-device certification.
 
 `SamplerProgramCapacityGpuOracle` also checks native program cardinality, changing
 batch widths, unused sampler state, mixed premultiplied/straight alpha and pixel
-equivalence against single-texture draws. See the
-[capacity validation](batch-shader-capacity-validation-2026-11-01.md) for results
-and the remaining first-use driver limitations.
+equivalence against single-texture draws.
 
 ## Tests
-
-The [workload validation review](asset-workload-validation.md) covers short-lived
-theme replacements, sustained managed-memory pressure, resumed promotion, a
-real-time engine-loop scene and the mixed-size admission regression. These are
-local OpenGL correctness/CPU diagnostics, not cross-device or GPU-time certification.
 
 `StatsProvider3D` counts actual `Basic3DRenderer` work during the main frame, including
 automatic `RENDER` preparation for offscreen/MSAA views and direct presentation.

@@ -1,11 +1,10 @@
-# graphaxe 3D coordinate convention (READ THIS - it is Y-DOWN)
+# 3D coordinates: down is +Y
 
-graphaxe's 3D renderer projects with **+Y pointing DOWN the screen**. It negates Y in
-the projection so 3D agrees with the 2D engine's screen-space origin (top-left, Y-down).
+The 3D renderer projects with **+Y pointing down the screen**, so that 3D agrees with 2D,
+whose origin is the top left corner of the screen.
 
 This is the **opposite** of the Y-up convention almost every 3D tool, tutorial, and code
-sample assumes. Authoring content Y-up makes the world render **upside down**. This trips
-up nearly everyone the first time.
+sample assumes. Content made for Y-up renders **upside down**.
 
 ## The rule
 
@@ -16,7 +15,7 @@ up nearly everyone the first time.
 ## Do this
 
 ```haxe
-// Camera: use the blessed helper - it handles Y-down for you.
+// Camera: this helper handles Y-down for you.
 import gxe.utils.Camera3DUtil;
 Camera3DUtil.placeOrbit(view.camera, center, /*yaw*/ 0.0, /*pitchDown*/ 0.3, /*distance*/ 800.0);
 
@@ -36,11 +35,10 @@ view.camera.rotationX = -0.3;        // fighting the projection won't un-flip it
 mesh.vertexData.setFloat3(id, Mesh3D.POSITION_OFFSET, x, +elevation, z); // WRONG
 ```
 
-## Why not just flip the engine to Y-up?
+## Why not Y-up?
 
-It would break all existing Y-down-authored 3D content (e.g. the Open World sample) and
-diverge 3D from the 2D engine's screen-space Y. The convention is kept; this doc + the
-`Camera3DUtil` helpers/asserts make the right pattern discoverable instead.
+A point would then have one Y in 2D and the opposite one in 3D, and a `Surface`, which shows
+2D content inside a 3D scene, would have to flip everything in it.
 
-`lookAtDirection`/`lookAtPoint` are **not** buggy - they aim correctly in whatever
-coordinates you pass. Pass Y-down coordinates (or use `placeOrbit`).
+`lookAtDirection` and `lookAtPoint` aim in the coordinates you pass. Pass Y-down coordinates, or use
+`placeOrbit`.

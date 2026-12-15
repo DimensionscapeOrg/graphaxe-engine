@@ -27,9 +27,9 @@ export it. Build it to a **separate** output directory, not the installed ndll:
 ```powershell
 # From the Lime checkout. Use the dependency paths appropriate to that checkout.
 haxelib run lime rebuild windows -64 -release -DLIME_CONTEXT_RECOVERY_TESTS `
-  -DOUTPUT_DIR=bin/test/sdl-host-lime `
-  -DSTAGEWEBVIEW_PATH=path/to/stagewebview `
-  -DNATIVE_DESKTOP_PATH=path/to/native-desktop
+  -DOUTPUT_DIR=<graphaxe>/bin/test/sdl-host-lime `
+  -DSTAGEWEBVIEW_PATH=<stagewebview checkout> `
+  -DNATIVE_DESKTOP_PATH=<native-desktop checkout>
 
 # From GXE, using the registered Graphaxe checkout:
 haxe tests/native/sdl-host-recovery.hxml

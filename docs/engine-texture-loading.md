@@ -73,60 +73,16 @@ background execution; custom non-transferable sources retain bounded owner decod
 Compressed KTX2 transport continues through its existing row path; it is not decoded
 as PNG or automatically recompressed. Arbitrary mip/detail selection is unchanged.
 
-## Why background decode is still opt-in
+## Why background decode is opt-in
 
-The real-frame 37-image warm-file comparison on 2026-11-02 used the existing inline
-64 KiB worker-strip configuration and GXE's runtime-owned one-worker/128 KiB path.
-The fixture did not manually advance the runtime queue. All eight trials passed
-exact eager-reference pixel comparisons and existing memory/transfer/start limits.
-No readbacks occurred during measured loading and no sleeps were injected.
+Decoding on a worker makes the frames of a warm load a little more even, and costs a longer load and about three
+times the decoder memory. The default therefore decodes on the main thread in bounded steps. Turn the worker on after
+measuring cold and warm loads on the devices you ship to.
 
-| Three measured trials | Inline explicit queue | Runtime-owned worker |
-| --- | ---: | ---: |
-| Completion (ms) | 60.50-60.94 | 70.11-70.56 |
-| Frame interval p95 (ms) | 1.514-1.543 | 1.011-1.014 |
-| Peak decoder reservation (bytes) | 155,663 | 476,638 |
+## Tests
 
-However, the first worker warmup had a **401.60 ms frame interval** and took
-475.31 ms to finish. No cause is assigned from that interval alone. It is not a
-driver/GC diagnosis or evidence that the warm improvement eliminates cold stalls.
-This cold risk, together with slower warm completion and higher reservations, is
-why background decoding is not enabled by default. The policy's
-first implementation was tested with workers on, then conservatively changed after
-this measurement. Existing PNG worker tuning remains useful for explicit callers.
-Direct queue `advanceMilliseconds` is intentionally null for runtime-owned trials:
-the operation runs inside runtime rendering, not the fixture's update scope.
-
-The final bounded-owner default was also rerun against an explicit inline queue:
-all eight trials passed exact pixel checks. Its three measured runtime-owned loads
-took 64.29-70.15 ms, versus 63.33-65.50 ms for the explicit queue; both peaked at
-155,663 decoder bytes. A **240.59 ms cold warmup interval** occurred on the runtime
-owner path even with workers disabled. Cold spikes are therefore not established
-as worker-specific, and no claim is made that this default fixes them. The default
-provides automatic bounded loading/ownership, not a proven frame-time speedup.
-
-The later [cold-start investigation](native-loading-startup-review-2026-11-02.md)
-localized a reproduced 300-372 ms gap to a driver wait in `GL.getError`. Collector
-worker stacks and a controlled startup comparison identify an application/runtime
-initialization interaction: the isolated runner omitted the normal demo's existing
-native preparation. Reusing that application-owned step removed the comparable gap
-in the tested owner/worker repeats. The runner now matches normal application startup.
-This does not make driver calls preemptible or remove first-use shader costs. The
-earlier measurements above remain historical data, not post-correction benchmarks.
-The default remains bounded owner decoding for its lower reservation/completion costs;
-background execution is not re-enabled on the strength of a small startup sample.
-
-`TextureLoadingGpuOracle` separately covers inherited defaults, real files through
+`TextureLoadingGpuOracle` covers inherited defaults, real files through
 the runtime manager, independent streams, busy decoder memory, recovery, cancellation,
 explicit stream opt-out, optimizer opt-out and pixel parity. `TextureLoadingSmoke`
 covers default/explicit settings, preexisting services, later overrides and pool
 ownership. These are correctness checks, not loading/FPS speedup measurements.
-
-Final verification on 2026-11-02: native default-owner loading oracle 37,104 checks;
-explicit worker path 37,308; GX browser runtime 308,070 assertions with zero
-errors/failures; native PNG/queue suite 275,111 checks. GX tools, GXE loading policy
-(14), shared engine ownership (63), streamed policy (2,342) and PNG residency (923)
-smokes passed. HTML5 engine-policy typechecking passed; browser runtime checks
-exercise GX's optional primitives, not native file workers. The final native build
-also passed sampler capacity (48,442), publication (18,457) and managed render-state
-(524,481) checks. Optional Khronos encoder interoperability was not enabled.
