@@ -2,6 +2,8 @@ package gxe.physics.two;
 
 /**
  * Shared surface material for 2D shapes.
+ *
+ * Any number of shapes can have the same one, and a change to it reaches them all.
  */
 class Material2D
 {
@@ -9,8 +11,9 @@ class Material2D
 	public var friction(get, set):Float;
 	public var restitution(get, set):Float;
 
-	@:dox(hide) public var onChange:Void->Void;
-
+	/** The shapes in a world that have this material. They come and go by themselves. **/
+	@:allow(gxe.physics.two.Shape2D)
+	private var shapes:Array<Shape2D> = [];
 	private var _density:Float;
 	private var _friction:Float;
 	private var _restitution:Float;
@@ -63,9 +66,9 @@ class Material2D
 		return _restitution;
 	}
 
-	private inline function markDirty():Void
+	private function markDirty():Void
 	{
-		if (onChange != null) onChange();
+		for (shape in shapes) shape.applyMaterial();
 	}
 
 	private static inline function sanitizeDensity(value:Float):Float

@@ -8,6 +8,7 @@ import gxe.physics.two.PhysicsFeature2D;
 import gxe.physics.two.World2D;
 import gxe.physics.two.WorldOptions2D;
 
+@:access(gxe.physics.two.Material2D)
 class PhysicsSmoke
 {
 	public static function main():Void
@@ -133,6 +134,7 @@ class PhysicsSmoke
 			contactListenerMayThrow(kind);
 			removedBodyKeepsWhereItWas(kind);
 			if (kind == PhysicsBackendKind2D.BOX2DHAXE) filterActsOnShapesThatTouch(kind);
+			materialIsShared(kind);
 		}
 	}
 
@@ -297,6 +299,37 @@ class PhysicsSmoke
 		platform.body.destroy();
 		world.step(STEP);
 		check(kind, world.bodies.length == 1, "a shape can go right after its filter changed");
+		world.destroy();
+	}
+
+	/** A change to a material reaches every shape that has it. **/
+	static function materialIsShared(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind);
+		var steel = new Material2D(1.0);
+		var bodies = [for (index in 0...3) world.createBody(BodyType2D.DYNAMIC).setPosition(index * 10.0, 0.0)];
+		for (body in bodies) body.addCircle(1.0, 0.0, 0.0, steel);
+		var mass = bodies[0].mass;
+		steel.density = 2.0;
+		for (body in bodies) check(kind, Math.abs(body.mass - mass * 2.0) < 0.001, "each body is as heavy as its material says: " + body.mass);
+
+		bodies[2].destroy();
+		steel.density = 3.0;
+		check(kind, Math.abs(bodies[0].mass - mass * 3.0) < 0.001, "also after one of them is gone: " + bodies[0].mass);
+
+		// Out of the world and back in, with a change between
+		world.removeBody(bodies[1]);
+		steel.density = 4.0;
+		world.addBody(bodies[1]);
+		check(kind, Math.abs(bodies[1].mass - mass * 4.0) < 0.001, "a change out of the world counts when it is back: " + bodies[1].mass);
+		steel.density = 5.0;
+		check(kind, Math.abs(bodies[1].mass - mass * 5.0) < 0.001, "and so do those that follow: " + bodies[1].mass);
+
+		// A material that outlives its shapes, as a static one does, mustn't keep them
+		check(kind, steel.shapes.length == 2, "it knows the shapes in the world: " + steel.shapes.length);
+		bodies[1].removeShape(bodies[1].shapes[0]);
+		world.removeBody(bodies[0]);
+		check(kind, steel.shapes.length == 0, "and lets go of those that leave: " + steel.shapes.length);
 		world.destroy();
 	}
 

@@ -28,11 +28,11 @@ class Shape2D
 	private var _categoryBits:Int = 0x0001;
 	private var _maskBits:Int = -1;
 	private var _groupIndex:Int = 0;
+	private var followsMaterial:Bool = false;
 
 	public function new(?material:Material2D)
 	{
 		this.material = material != null ? material : new Material2D();
-		this.material.onChange = notifyMaterialChanged;
 	}
 
 	public static function circle(radius:Float, offsetX:Float = 0.0, offsetY:Float = 0.0, ?material:Material2D):Shape2D
@@ -76,7 +76,6 @@ class Shape2D
 		if (destroyed) return;
 		destroyed = true;
 		if (body != null) body.removeShape(this);
-		material.onChange = null;
 	}
 
 	private inline function get_sensor():Bool
@@ -135,6 +134,7 @@ class Shape2D
 	public function attachToBody(body:Body2D):Void
 	{
 		this.body = body;
+		followMaterial();
 	}
 
 	@:dox(hide)
@@ -142,6 +142,21 @@ class Shape2D
 	{
 		body = null;
 		backendHandle = null;
+		followMaterial();
+	}
+
+	/**
+	 * Has the material tell this shape of its changes while the shape is in a world, and no longer: a material kept for
+	 * the whole game would keep every shape that ever had it.
+	 */
+	@:allow(gxe.physics.two.Body2D)
+	private function followMaterial():Void
+	{
+		var follows = body != null && body.world != null;
+		if (follows == followsMaterial) return;
+		followsMaterial = follows;
+		if (follows) material.shapes.push(this);
+		else material.shapes.remove(this);
 	}
 
 	private function invalidateGeometry():Void
@@ -153,12 +168,10 @@ class Shape2D
 		}
 	}
 
-	private function notifyMaterialChanged():Void
+	@:allow(gxe.physics.two.Material2D)
+	private function applyMaterial():Void
 	{
-		if (body != null && body.world != null && !destroyed)
-		{
-			body.world.backend.setShapeMaterial(this);
-		}
+		body.world.backend.setShapeMaterial(this);
 	}
 
 	private function syncFlags():Void

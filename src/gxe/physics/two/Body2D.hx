@@ -374,6 +374,10 @@ class Body2D
 	public function attachToWorld(world:World2D):Void
 	{
 		this.world = world;
+		for (shape in shapes)
+		{
+			if (shape != null) shape.followMaterial();
+		}
 	}
 
 	@:dox(hide)
@@ -383,7 +387,11 @@ class Body2D
 		backendHandle = null;
 		for (shape in shapes)
 		{
-			if (shape != null) shape.backendHandle = null;
+			if (shape != null)
+			{
+				shape.backendHandle = null;
+				shape.followMaterial();
+			}
 		}
 	}
 }
