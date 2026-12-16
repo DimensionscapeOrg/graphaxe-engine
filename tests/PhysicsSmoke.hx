@@ -135,6 +135,7 @@ class PhysicsSmoke
 			removedBodyKeepsWhereItWas(kind);
 			if (kind == PhysicsBackendKind2D.BOX2DHAXE) filterActsOnShapesThatTouch(kind);
 			materialIsShared(kind);
+			queriesFindEveryShape(kind);
 		}
 	}
 
@@ -330,6 +331,37 @@ class PhysicsSmoke
 		bodies[1].removeShape(bodies[1].shapes[0]);
 		world.removeBody(bodies[0]);
 		check(kind, steel.shapes.length == 0, "and lets go of those that leave: " + steel.shapes.length);
+		world.destroy();
+	}
+
+	/** Queries have no category of their own: whatever a shape may touch, they find it. **/
+	static function queriesFindEveryShape(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind);
+		var masks = [-1, 0x0001, 0x0002, 1 << 31, 0];
+		var bodies = [for (index in 0...masks.length) addCircle(world, index * 10.0, 0.0, BodyType2D.STATIC)];
+		for (index in 0...masks.length) bodies[index].shapes[0].maskBits = masks[index];
+		world.step(STEP);
+		for (index in 0...masks.length)
+		{
+			var shape = bodies[index].shapes[0];
+			var x = index * 10.0;
+			var label = "a shape with the mask " + masks[index];
+			check(kind, world.pickShapeAt(x, 0.0) == shape, label + " is picked");
+			check(kind, world.pickBodyAt(x, 0.0) == bodies[index], label + " has its body picked");
+			check(kind, world.queryAABB(x - 2.0, -2.0, 4.0, 4.0).indexOf(shape) == 0, label + " is found in a rectangle");
+			var hit = world.raycastClosest(x, -5.0, x, 5.0);
+			check(kind, hit != null && hit.shape == shape && Math.abs(hit.distance - 4.0) < 0.01, label + " stops a ray");
+		}
+		bodies[0].shapes[0].categoryBits = 0;
+		check(kind, world.pickBodyAt(0.0, 0.0) == bodies[0], "a shape with no category is found too");
+
+		// Among themselves the shapes still go by their masks: each of these is on the one with the same number
+		var begins = 0;
+		world.onBeginContact(function(_) begins++);
+		for (index in 0...masks.length) addCircle(world, index * 10.0 + 1.0, 0.0);
+		world.step(STEP);
+		check(kind, begins == 1, "only the shape whose mask has the others' category is touched: " + begins);
 		world.destroy();
 	}
 

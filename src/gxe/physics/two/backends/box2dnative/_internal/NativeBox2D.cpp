@@ -106,11 +106,25 @@ static b2BodyType ToNativeBodyType(int type)
 	}
 }
 
+// Box2D has queries pass the filter of each shape, and World2D's find every shape. A game's bits are the lower 32, so
+// above them every shape may be touched by a query, and has a category that a query looks for.
+static const uint64_t QUERY_CATEGORY = 1ull << 32;
+static const uint64_t SHAPE_CATEGORY = 1ull << 33;
+
 static b2QueryFilter MakeDefaultQueryFilter()
 {
 	b2QueryFilter filter = b2DefaultQueryFilter();
-	filter.categoryBits = B2_DEFAULT_CATEGORY_BITS;
-	filter.maskBits = B2_DEFAULT_MASK_BITS;
+	filter.categoryBits = QUERY_CATEGORY;
+	filter.maskBits = SHAPE_CATEGORY;
+	return filter;
+}
+
+static b2Filter MakeShapeFilter(int categoryBits, int maskBits, int groupIndex)
+{
+	b2Filter filter = b2DefaultFilter();
+	filter.categoryBits = static_cast<uint64_t>(static_cast<uint32_t>(categoryBits)) | SHAPE_CATEGORY;
+	filter.maskBits = static_cast<uint64_t>(static_cast<uint32_t>(maskBits)) | QUERY_CATEGORY;
+	filter.groupIndex = groupIndex;
 	return filter;
 }
 
@@ -596,10 +610,7 @@ static b2ShapeDef MakeShapeDef(float density, float friction, float restitution,
 	def.isSensor = sensor;
 	def.enableSensorEvents = true;
 	def.enableContactEvents = true;
-	def.filter = b2DefaultFilter();
-	def.filter.categoryBits = static_cast<uint64_t>(static_cast<uint32_t>(categoryBits));
-	def.filter.maskBits = static_cast<uint64_t>(static_cast<uint32_t>(maskBits));
-	def.filter.groupIndex = groupIndex;
+	def.filter = MakeShapeFilter(categoryBits, maskBits, groupIndex);
 	return def;
 }
 
@@ -672,11 +683,7 @@ void physics2d_native_shape_set_filter(int worldHandle, int shapeHandle, int cat
 	NativePhysicsShapeEntry* shape = GetShapeEntry(GetWorldEntry(worldHandle), shapeHandle);
 	if (shape == nullptr) return;
 
-	b2Filter filter = b2DefaultFilter();
-	filter.categoryBits = static_cast<uint64_t>(static_cast<uint32_t>(categoryBits));
-	filter.maskBits = static_cast<uint64_t>(static_cast<uint32_t>(maskBits));
-	filter.groupIndex = groupIndex;
-	b2Shape_SetFilter(shape->id, filter);
+	b2Shape_SetFilter(shape->id, MakeShapeFilter(categoryBits, maskBits, groupIndex));
 }
 
 void physics2d_native_shape_set_material(int worldHandle, int shapeHandle, float density, float friction, float restitution)
