@@ -140,6 +140,7 @@ class PhysicsSmoke
 			materialIsShared(kind);
 			queriesFindEveryShape(kind);
 			whatBeginsEnds(kind);
+			speedHasTheDocumentedLimit(kind);
 		}
 		touchingShapes();
 	}
@@ -517,6 +518,21 @@ class PhysicsSmoke
 		touching.endAll(ground);
 		expect("-crate-ground", "and leaves the others as they were");
 		check(kind, !touching.pairs.keys().hasNext(), "nothing is kept of what touches nothing");
+		world.destroy();
+	}
+
+	/** The limits that World2D's docs give, by which a world in pixels is recognized. **/
+	static function speedHasTheDocumentedLimit(kind:PhysicsBackendKind2D):Void
+	{
+		var limit = kind == PhysicsBackendKind2D.BOX2DHAXE ? 2.0 / STEP : 400.0;
+		var world = createWorld(kind);
+		var body = addCircle(world, 0.0, 0.0);
+		body.setLinearVelocity(limit * 0.9, 0.0);
+		for (_ in 0...60) world.step(STEP);
+		check(kind, Math.abs(body.x - limit * 0.9) < limit * 0.01, "under the limit a body goes as fast as it is told: " + body.x);
+		body.setPosition(0.0, 0.0).setLinearVelocity(limit * 3.0, 0.0);
+		for (_ in 0...60) world.step(STEP);
+		check(kind, Math.abs(body.x - limit) < limit * 0.01, "over it, as fast as the limit: " + body.x);
 		world.destroy();
 	}
 

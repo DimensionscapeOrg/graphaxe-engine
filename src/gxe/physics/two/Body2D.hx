@@ -4,6 +4,9 @@ import gx.math.Point;
 
 /**
  * Shared 2D rigid body wrapper.
+ *
+ * Its position is in meters, its angle in radians and its velocities are a second's: see `World2D` for how that goes
+ * with pixels, and for the top speed.
  */
 class Body2D
 {

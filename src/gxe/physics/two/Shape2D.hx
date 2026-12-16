@@ -2,6 +2,8 @@ package gxe.physics.two;
 
 /**
  * Shared 2D collision shape attached to a `Body2D`.
+ *
+ * Its size and its offset from the body are in meters: see `World2D` for how that goes with pixels.
  */
 class Shape2D
 {

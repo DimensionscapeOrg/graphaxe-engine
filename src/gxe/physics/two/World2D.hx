@@ -10,6 +10,15 @@ import gxe.physics.two._internal.PhysicsBackends2D;
 
 /**
  * Shared 2D physics world with thin backend selection.
+ *
+ * Lengths are meters, speeds meters a second, masses kilograms, angles radians and times seconds. Y points whichever
+ * way `gravity` says: `setGravity(0, 9.8)` for a screen's, where down is positive. A size in pixels has to be scaled:
+ * Box2D works best with moving bodies of 0.1 to 10 meters, so a game might take 50 pixels for a meter, divide by it
+ * on the way in, and multiply a body's `x` and `y` by it to draw.
+ *
+ * Bodies have a top speed, which a world made in pixels soon meets: 2 meters a step in the Haxe backend, so 120 meters
+ * a second at 60 steps a second, and 400 meters a second in the native one. A turn has one too, of 90 degrees a step
+ * and of 45.
  */
 class World2D
 {
