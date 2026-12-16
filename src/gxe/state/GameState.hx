@@ -423,9 +423,9 @@ class GameState extends BaseObject
 		var root3D = scene.__peekScene3D();
 		if (root3D != null) get_scene3D().addChild(root3D);
 
-		if (host != null && host.stage != null)
+		if (host != null && host.__knowsSize())
 		{
-			scene.resize(host.stage.stageWidth, host.stage.stageHeight);
+			scene.resize(host.__knownWidth(), host.__knownHeight());
 		}
 	}
 

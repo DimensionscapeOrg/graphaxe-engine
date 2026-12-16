@@ -87,6 +87,8 @@ class GameApplication extends Sprite
 		stateHost.autoUpdate = false;
 		stateHost.autoResize = false;
 		stateHost.bindView3D(view3D);
+		// The states' size is the game's, on a stage or not
+		stateHost.resize(gameWidth, gameHeight);
 
 		gameStage.addChild(stateHost);
 		addChild(gameStage);

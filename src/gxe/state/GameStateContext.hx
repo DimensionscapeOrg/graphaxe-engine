@@ -20,9 +20,9 @@ class GameStateContext
 	public var state(default, null):GameState;
 	/** Current active top state on the host. */
 	public var currentState(get, never):GameState;
-	/** Stage width in logical Graphaxe units, or `0` when unavailable. */
+	/** The host's logical width, which is the game's, or `0` when unavailable. */
 	public var width(get, never):Float;
-	/** Stage height in logical Graphaxe units, or `0` when unavailable. */
+	/** The host's logical height, or `0` when unavailable. */
 	public var height(get, never):Float;
 	/** Current runtime, or `null` when the host is detached (except while the host is disposed: the runtime it was on). */
 	public var runtime(get, never):GraphaxeRuntime;
@@ -208,12 +208,12 @@ class GameStateContext
 
 	private inline function get_width():Float
 	{
-		return stage != null ? stage.stageWidth : 0.0;
+		return host != null ? host.__knownWidth() : 0.0;
 	}
 
 	private inline function get_height():Float
 	{
-		return stage != null ? stage.stageHeight : 0.0;
+		return host != null ? host.__knownHeight() : 0.0;
 	}
 
 	private function get_input():InputManager { return engine != null ? engine.input : null; }

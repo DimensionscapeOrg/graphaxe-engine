@@ -28,8 +28,18 @@ class GameStateHost extends Sprite
 {
 	/** Whether the host should advance states from enter-frame events automatically. */
 	public var autoUpdate:Bool = true;
-	/** Whether stage resize events should be forwarded to the attached states. */
+	/**
+	 * Whether the host follows the stage's size. When `false`, its owner sets the logical size
+	 * with `resize()` (as `GameApplication` does with its game size).
+	 */
 	public var autoResize:Bool = true;
+	/**
+	 * Logical width given to states, scenes and transitions: the last `resize()`, or `-1` before
+	 * one. Until then the stage's width is used.
+	 */
+	public var logicalWidth(default, null):Float = -1.0;
+	/** Logical height; see `logicalWidth`. */
+	public var logicalHeight(default, null):Float = -1.0;
 	/** Top state on the stack, or `null`. */
 	public var currentState(get, never):GameState;
 	/** Number of states currently attached. */
@@ -256,6 +266,8 @@ class GameStateHost extends Sprite
 	 */
 	public function resize(width:Float, height:Float):Void
 	{
+		logicalWidth = width;
+		logicalHeight = height;
 		for (state in stateStack)
 		{
 			if (state != null && !state.destroyed)
@@ -558,10 +570,10 @@ class GameStateHost extends Sprite
 				view3D.stage3D.addChild(scene3D);
 			}
 		}
-		if (stage != null)
+		if (__knowsSize())
 		{
-			state.__syncCameraSize(stage.stageWidth, stage.stageHeight);
-			state.resize(stage.stageWidth, stage.stageHeight);
+			state.__syncCameraSize(__knownWidth(), __knownHeight());
+			state.resize(__knownWidth(), __knownHeight());
 		}
 		state.__applyContentCamera2D();
 	}
@@ -604,9 +616,9 @@ class GameStateHost extends Sprite
 		transition.__attachToHost(this, fromState, toState);
 		transition.__ensureCreated();
 		transitionRoot.addChild(transition.root);
-		if (stage != null)
+		if (__knowsSize())
 		{
-			transition.resize(stage.stageWidth, stage.stageHeight);
+			transition.resize(__knownWidth(), __knownHeight());
 		}
 		transition.start(fromState, toState);
 	}
@@ -697,7 +709,27 @@ class GameStateHost extends Sprite
 		lastRuntime = stage != null ? stage.graphaxeRuntime : null;
 		if (autoUpdate) addEventListener(Event.ENTER_FRAME, onEnterFrame);
 		if (autoResize && stage != null) stage.addEventListener(ResizeEvent.RESIZE, onStageResize);
-		if (stage != null) resize(stage.stageWidth, stage.stageHeight);
+		// Without autoResize the owner sets the size; the stage's is only a fallback until it does
+		if (stage != null && (autoResize || logicalWidth < 0.0)) resize(stage.stageWidth, stage.stageHeight);
+	}
+
+	/** Whether there is a logical size yet, or a stage's before one is set. **/
+	@:allow(gxe.state)
+	private inline function __knowsSize():Bool
+	{
+		return logicalWidth >= 0.0 || stage != null;
+	}
+
+	@:allow(gxe.state)
+	private inline function __knownWidth():Float
+	{
+		return logicalWidth >= 0.0 ? logicalWidth : stage != null ? stage.stageWidth : 0.0;
+	}
+
+	@:allow(gxe.state)
+	private inline function __knownHeight():Float
+	{
+		return logicalHeight >= 0.0 ? logicalHeight : stage != null ? stage.stageHeight : 0.0;
 	}
 
 	private function onRemovedFromStage(_:Event):Void
@@ -715,8 +747,8 @@ class GameStateHost extends Sprite
 
 	private function onStageResize(event:ResizeEvent):Void
 	{
-		if (!autoResize || event == null) return;
-		resize(event.width, event.height);
+		// The event has the view's size in the window, which in a scaled mode isn't the stage's
+		if (autoResize && stage != null) resize(stage.stageWidth, stage.stageHeight);
 	}
 
 	@:allow(gxe.state.GameState)
