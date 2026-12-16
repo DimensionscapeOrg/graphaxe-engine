@@ -87,7 +87,11 @@ class Shape2D
 	{
 		if (_sensor == value) return value;
 		_sensor = value;
-		syncFlags();
+		if (body != null && body.world != null && !destroyed)
+		{
+			body.world.backend.setShapeSensor(this, value);
+			body.world.contacts.tell();
+		}
 		return _sensor;
 	}
 
@@ -100,7 +104,7 @@ class Shape2D
 	{
 		if (_categoryBits == value) return value;
 		_categoryBits = value;
-		syncFlags();
+		applyFilter();
 		return _categoryBits;
 	}
 
@@ -113,7 +117,7 @@ class Shape2D
 	{
 		if (_maskBits == value) return value;
 		_maskBits = value;
-		syncFlags();
+		applyFilter();
 		return _maskBits;
 	}
 
@@ -126,7 +130,7 @@ class Shape2D
 	{
 		if (_groupIndex == value) return value;
 		_groupIndex = value;
-		syncFlags();
+		applyFilter();
 		return _groupIndex;
 	}
 
@@ -174,11 +178,10 @@ class Shape2D
 		body.world.backend.setShapeMaterial(this);
 	}
 
-	private function syncFlags():Void
+	private function applyFilter():Void
 	{
 		if (body != null && body.world != null && !destroyed)
 		{
-			body.world.backend.setShapeSensor(this, _sensor);
 			body.world.backend.setShapeFilter(this, _categoryBits, _maskBits, _groupIndex);
 		}
 	}

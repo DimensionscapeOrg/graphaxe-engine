@@ -2,13 +2,16 @@ package;
 
 import gxe.physics.two.Body2D;
 import gxe.physics.two.BodyType2D;
+import gxe.physics.two.Contact2D;
 import gxe.physics.two.Material2D;
 import gxe.physics.two.PhysicsBackendKind2D;
 import gxe.physics.two.PhysicsFeature2D;
+import gxe.physics.two.Shape2D;
 import gxe.physics.two.World2D;
 import gxe.physics.two.WorldOptions2D;
+import gxe.physics.two._internal.TouchingShapes2D;
 
-@:access(gxe.physics.two.Material2D)
+@:access(gxe.physics.two)
 class PhysicsSmoke
 {
 	public static function main():Void
@@ -133,10 +136,12 @@ class PhysicsSmoke
 			contactListenersMayChangeTheWorld(kind);
 			contactListenerMayThrow(kind);
 			removedBodyKeepsWhereItWas(kind);
-			if (kind == PhysicsBackendKind2D.BOX2DHAXE) filterActsOnShapesThatTouch(kind);
+			filterActsOnShapesThatTouch(kind);
 			materialIsShared(kind);
 			queriesFindEveryShape(kind);
+			whatBeginsEnds(kind);
 		}
+		touchingShapes();
 	}
 
 	/** What a listener does to the world is done, though Box2D itself refuses changes in the middle of its step. **/
@@ -177,7 +182,7 @@ class PhysicsSmoke
 		});
 		world.step(STEP);
 		check(kind, hits == 1, "a body that is gone has no more contacts to tell of: " + hits);
-		if (kind == PhysicsBackendKind2D.BOX2DHAXE) check(kind, ends == 1, "and only what began ends: " + ends);
+		check(kind, ends == 1, "and only what began ends: " + ends);
 		world.destroy();
 
 		world = createWorld(kind);
@@ -362,6 +367,156 @@ class PhysicsSmoke
 		for (index in 0...masks.length) addCircle(world, index * 10.0 + 1.0, 0.0);
 		world.step(STEP);
 		check(kind, begins == 1, "only the shape whose mask has the others' category is touched: " + begins);
+		world.destroy();
+	}
+
+	/** Whatever way shapes come apart, a listener that counts what a body stands on counts back to 0. **/
+	static function whatBeginsEnds(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind);
+		var player = addCircle(world, 0.0, 0.0);
+		var told:Array<String> = [];
+		world.onBeginContact(function(contact)
+		{
+			told.push("begin");
+			check(kind, contact.bodyA == player || contact.bodyB == player, "the contact is the player's");
+		});
+		world.onEndContact(function(contact)
+		{
+			told.push("end");
+			check(kind, contact.shapeA != null && contact.shapeB != null && (contact.bodyA == player || contact.bodyB == player),
+				"an end names both shapes and bodies");
+		});
+		function expect(events:String, label:String):Void
+		{
+			check(kind, told.join(" ") == events, label + ": " + told.join(" "));
+			told.resize(0);
+		}
+
+		for (sensor in [false, true])
+		{
+			var what = sensor ? "a sensor" : "a crate";
+			function place():Body2D
+			{
+				var body = world.createBody(BodyType2D.STATIC).setPosition(1.5, 0.0);
+				body.addBox(2.0, 2.0).sensor = sensor;
+				player.setPosition(0.0, 0.0).setLinearVelocity(0.0, 0.0);
+				told.resize(0);
+				world.step(STEP);
+				world.step(STEP);
+				expect("begin", what + " is touched");
+				return body;
+			}
+
+			var body = place();
+			body.destroy();
+			expect("end", what + " that is destroyed lets go at once");
+			world.step(STEP);
+			world.step(STEP);
+			expect("", "and once only");
+
+			body = place();
+			world.removeBody(body);
+			expect("end", what + " taken out of the world lets go");
+			world.step(STEP);
+			expect("", "once only too");
+
+			body = place();
+			body.removeShape(body.shapes[0]);
+			expect("end", "the shape of " + what + " lets go");
+			body.destroy();
+			world.step(STEP);
+			expect("", "and its body has nothing more to end");
+
+			body = place();
+			body.enabled = false;
+			world.step(STEP);
+			expect("end", what + " that is switched off lets go");
+			body.enabled = true;
+			world.step(STEP);
+			world.step(STEP);
+			expect("begin", "and touches again when it is switched on");
+
+			// Still allowed to touch, by other bits
+			body.shapes[0].categoryBits = 0x0011;
+			body.shapes[0].maskBits = 0x00FF;
+			world.step(STEP);
+			world.step(STEP);
+			expect("", "a filter that still lets " + what + " touch changes nothing");
+			body.shapes[0].maskBits = 0x00F0;
+			world.step(STEP);
+			world.step(STEP);
+			expect("end", "one that doesn't ends it");
+			body.shapes[0].maskBits = -1;
+			world.step(STEP);
+			world.step(STEP);
+			expect("begin", "and one that does again begins it");
+			player.setPosition(-20.0, 0.0);
+			world.step(STEP);
+			world.step(STEP);
+			expect("end", "moving away ends it");
+			body.destroy();
+			expect("", "and then there is nothing left to end");
+		}
+		world.destroy();
+	}
+
+	/** What native Box2D's contacts come to for a listener, without native Box2D. **/
+	static function touchingShapes():Void
+	{
+		var kind = PhysicsBackendKind2D.BOX2DHAXE;
+		var world = createWorld(kind);
+		var ground = addCircle(world, 0.0, 0.0).shapes[0];
+		var player = addCircle(world, 10.0, 0.0).shapes[0];
+		var crate = addCircle(world, 20.0, 0.0).shapes[0];
+		var told:Array<String> = [];
+		function name(contact:Contact2D):String
+		{
+			check(kind, contact.bodyA == contact.shapeA.body && contact.bodyB == contact.shapeB.body, "a contact has its shapes' bodies");
+			return [for (shape in [contact.shapeA, contact.shapeB]) shape == ground ? "ground" : shape == player ? "player" : "crate"].join("-");
+		}
+		world.onBeginContact(function(contact) told.push("+" + name(contact)));
+		world.onEndContact(function(contact) told.push("-" + name(contact)));
+
+		var touching = new TouchingShapes2D(world.contacts);
+		function begin(shapeA:Shape2D, shapeB:Shape2D):Void
+		{
+			touching.begin(new Contact2D().set(world, shapeA.body, shapeB.body, shapeA, shapeB));
+		}
+		function expect(events:String, label:String):Void
+		{
+			world.contacts.tell();
+			check(kind, told.join(" ") == events, label + ": " + told.join(" "));
+			told.resize(0);
+		}
+
+		touching.beginStep();
+		begin(ground, player);
+		begin(crate, ground);
+		expect("+ground-player +crate-ground", "what begins is told");
+		touching.beginStep();
+		begin(player, ground);
+		touching.end(ground, player);
+		expect("", "a contact made anew is the same one");
+		touching.beginStep();
+		touching.end(player, crate);
+		expect("", "shapes that didn't touch don't end");
+		touching.end(player, ground);
+		expect("-ground-player", "what ends is told as it began");
+		touching.end(player, ground);
+		expect("", "and once");
+
+		touching.beginStep();
+		begin(player, ground);
+		begin(player, crate);
+		expect("+player-ground +player-crate", "it begins again");
+		touching.endAll(player);
+		touching.beginStep();
+		touching.end(player, ground);
+		expect("-player-ground -player-crate", "a shape that goes ends all it touched, once");
+		touching.endAll(ground);
+		expect("-crate-ground", "and leaves the others as they were");
+		check(kind, !touching.pairs.keys().hasNext(), "nothing is kept of what touches nothing");
 		world.destroy();
 	}
 
