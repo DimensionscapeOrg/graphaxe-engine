@@ -132,6 +132,7 @@ class PhysicsSmoke
 			contactListenersMayChangeTheWorld(kind);
 			contactListenerMayThrow(kind);
 			removedBodyKeepsWhereItWas(kind);
+			if (kind == PhysicsBackendKind2D.BOX2DHAXE) filterActsOnShapesThatTouch(kind);
 		}
 	}
 
@@ -242,6 +243,61 @@ class PhysicsSmoke
 		world.destroy();
 		other.destroy();
 		check(kind, Math.abs(body.y - y) < 0.0001, "a world that is destroyed leaves its bodies where they were too: " + body.y);
+	}
+
+	/** What may touch what can change at any time: a player drops through the platform it stands on. **/
+	static function filterActsOnShapesThatTouch(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind, 10.0);
+		var platform = world.createBody(BodyType2D.STATIC).setPosition(0.0, 12.0).addBox(20.0, 2.0);
+		var player = addCircle(world, 0.0, 9.5);
+		var touching = 0;
+		world.onBeginContact(function(_) touching++);
+		world.onEndContact(function(_) touching--);
+		for (_ in 0...200) world.step(STEP);
+		check(kind, touching == 1 && !player.awake && Math.abs(player.y - 10.0) < 0.1, "the player rests on the platform: " + player.y);
+
+		player.shapes[0].maskBits = 0;
+		for (_ in 0...20) world.step(STEP);
+		check(kind, touching == 0, "the platform doesn't hold what may not touch it");
+		check(kind, player.y > 10.2, "and the player drops into it: " + player.y);
+
+		player.awake = false;
+		player.shapes[0].maskBits = 0;
+		check(kind, !player.awake, "a filter set to what it is wakes nobody");
+		player.awake = true;
+
+		// Still inside the platform, it may touch it again
+		check(kind, player.y < 13.0, "the player is still inside: " + player.y);
+		player.shapes[0].maskBits = -1;
+		world.step(STEP);
+		world.step(STEP);
+		check(kind, touching == 1, "shapes that overlap touch as soon as they may");
+
+		platform.categoryBits = 0x0002;
+		player.shapes[0].maskBits = 0x0001;
+		world.step(STEP);
+		world.step(STEP);
+		check(kind, touching == 0, "the platform's side of the filter counts too");
+		world.destroy();
+
+		// Under a player that sleeps
+		world = createWorld(kind, 10.0);
+		platform = world.createBody(BodyType2D.STATIC).setPosition(0.0, 12.0).addBox(20.0, 2.0);
+		player = addCircle(world, 0.0, 9.5);
+		for (_ in 0...200) world.step(STEP);
+		check(kind, !player.awake, "the player sleeps");
+		platform.maskBits = 0;
+		platform.groupIndex = 0;
+		for (_ in 0...20) world.step(STEP);
+		check(kind, player.y > 10.2, "a platform that lets go wakes who rests on it: " + player.y);
+
+		// The filter of a shape that goes before the next step
+		platform.maskBits = -1;
+		platform.body.destroy();
+		world.step(STEP);
+		check(kind, world.bodies.length == 1, "a shape can go right after its filter changed");
+		world.destroy();
 	}
 
 	static inline var STEP:Float = 1.0 / 60.0;

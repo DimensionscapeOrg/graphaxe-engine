@@ -86,6 +86,7 @@ class Shape2D
 
 	private function set_sensor(value:Bool):Bool
 	{
+		if (_sensor == value) return value;
 		_sensor = value;
 		syncFlags();
 		return _sensor;
@@ -98,6 +99,7 @@ class Shape2D
 
 	private function set_categoryBits(value:Int):Int
 	{
+		if (_categoryBits == value) return value;
 		_categoryBits = value;
 		syncFlags();
 		return _categoryBits;
@@ -110,6 +112,7 @@ class Shape2D
 
 	private function set_maskBits(value:Int):Int
 	{
+		if (_maskBits == value) return value;
 		_maskBits = value;
 		syncFlags();
 		return _maskBits;
@@ -122,6 +125,7 @@ class Shape2D
 
 	private function set_groupIndex(value:Int):Int
 	{
+		if (_groupIndex == value) return value;
 		_groupIndex = value;
 		syncFlags();
 		return _groupIndex;

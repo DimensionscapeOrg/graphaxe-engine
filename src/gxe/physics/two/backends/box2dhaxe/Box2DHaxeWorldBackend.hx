@@ -361,6 +361,8 @@ class Box2DHaxeWorldBackend implements IPhysicsWorld2DBackend
 		filter.maskBits = maskBits;
 		filter.groupIndex = groupIndex;
 		fixture.setFilterData(filter);
+		// Contacts of bodies that sleep aren't looked at
+		fixture.getBody().setAwake(true);
 	}
 
 	public function applyForce(body:Body2D, forceX:Float, forceY:Float, pointX:Float, pointY:Float, wake:Bool):Void

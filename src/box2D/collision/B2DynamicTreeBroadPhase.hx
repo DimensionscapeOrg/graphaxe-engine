@@ -64,6 +64,16 @@ class B2DynamicTreeBroadPhase implements IBroadPhase
 		}
 	}
 	
+	/**
+	 * @inheritDoc
+	 */
+	public function touchProxy(proxy:Dynamic):Void
+	{
+		// Buffered once only, as unBufferMove takes out one. From the end, where a proxy just created is.
+		if (m_moveBuffer.lastIndexOf(proxy) < 0)
+			bufferMove(proxy);
+	}
+	
 	public function testOverlap(proxyA:Dynamic, proxyB:Dynamic):Bool
 	{
 		var aabbA:B2AABB = m_tree.getFatAABB(proxyA);

@@ -98,12 +98,15 @@ class B2Fixture
 	/**
 	 * Set the contact filtering data. This will not update contacts until the next time
 	 * step when either parent body is active and awake.
+	 *
+	 * Altered for Graphaxe: it returned here for every fixture that has a body, so contacts never heard
+	 * of the new filter, and it didn't look for the pairs that the old filter had kept apart.
 	 */
 	public function setFilterData(filter:B2FilterData):Void
 	{
 		m_filter = filter.copy();
 		
-		if (m_body != null)
+		if (m_body == null)
 			return;
 			
 		var edge:B2ContactEdge = m_body.getContactList();
@@ -115,6 +118,13 @@ class B2Fixture
 			if (fixtureA == this || fixtureB == this)
 				contact.flagForFiltering();
 			edge = edge.next;
+		}
+		
+		if (m_proxy != null)
+		{
+			var world:B2World = m_body.getWorld();
+			world.m_contactManager.m_broadPhase.touchProxy(m_proxy);
+			world.m_flags |= B2World.e_newFixture;
 		}
 	}
 	

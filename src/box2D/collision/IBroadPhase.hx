@@ -41,6 +41,11 @@ interface IBroadPhase
 	 */
 	function moveProxy(proxy:Dynamic, aabb:B2AABB, displacement:B2Vec2):Void;
 	
+	/**
+	 * Have the next UpdatePairs look for this proxy's pairs though it hasn't moved. Added for Graphaxe.
+	 */
+	function touchProxy(proxy:Dynamic):Void;
+	
 	function testOverlap(proxyA:Dynamic, proxyB:Dynamic):Bool;
 	
 	/**
