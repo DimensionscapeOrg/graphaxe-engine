@@ -131,6 +131,7 @@ private class EngineTests extends Test
 @:access(ResidencyModelCostSmoke)
 @:access(ShaderWarmupSmoke)
 @:access(SourceLocalPacketSmoke)
+@:access(StateStackSmoke)
 @:access(StatsMetricsSmoke)
 @:access(StreamedTextureResidencySmoke)
 @:access(TextureCapabilitySmoke)
@@ -359,6 +360,12 @@ private class EngineSmokeTests extends Test
 	function testSourceLocalPacket():Void
 	{
 		SourceLocalPacketSmoke.main();
+		Assert.pass();
+	}
+
+	function testStateStack():Void
+	{
+		StateStackSmoke.main();
 		Assert.pass();
 	}
 

@@ -282,6 +282,28 @@ class GameStateHost extends Sprite
 	{
 		if (updating) return;
 		updating = true;
+		try
+		{
+			updateStates(delta);
+		}
+		catch (error:Dynamic)
+		{
+			// The error is the caller's, but the next frame is still one to update in
+			updating = false;
+			throw error;
+		}
+		updating = false;
+
+		if (transition != null && transition.finished)
+		{
+			stopTransition();
+		}
+
+		flushQueuedChanges();
+	}
+
+	private function updateStates(delta:Float):Void
+	{
 		syncActive3DCamera();
 
 		var lowestUpdatedIndex = getLowestUpdatedIndex();
@@ -292,9 +314,17 @@ class GameStateHost extends Sprite
 			{
 				var input = inputOf(state);
 				if (input != null) input.__setPressFloor(state.__pressFloor);
-				state.__applyContentCamera2D();
-				state.update(delta);
-				state.__applyContentCamera2D();
+				try
+				{
+					state.__applyContentCamera2D();
+					state.update(delta);
+					state.__applyContentCamera2D();
+				}
+				catch (error:Dynamic)
+				{
+					if (input != null) input.__setPressFloor(0);
+					throw error;
+				}
 				if (input != null) input.__setPressFloor(0);
 			}
 		}
@@ -303,15 +333,6 @@ class GameStateHost extends Sprite
 		{
 			transition.update(delta);
 		}
-
-		updating = false;
-
-		if (transition != null && transition.finished)
-		{
-			stopTransition();
-		}
-
-		flushQueuedChanges();
 	}
 
 	/**
@@ -377,6 +398,21 @@ class GameStateHost extends Sprite
 	{
 		if (applyingChanges) return;
 		applyingChanges = true;
+		try
+		{
+			applyQueuedChanges();
+		}
+		catch (error:Dynamic)
+		{
+			// What is still queued waits for the next change or update
+			applyingChanges = false;
+			throw error;
+		}
+		applyingChanges = false;
+	}
+
+	private function applyQueuedChanges():Void
+	{
 		var stackChanged = queuedChanges.length > 0;
 
 		while (queuedChanges.length > 0)
@@ -399,7 +435,6 @@ class GameStateHost extends Sprite
 
 		refreshStateVisibility(stackChanged);
 		syncActive3DCamera();
-		applyingChanges = false;
 	}
 
 	private function applySwitch(next:GameState):Void

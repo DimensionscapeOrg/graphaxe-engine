@@ -1,0 +1,144 @@
+package;
+
+import gx.events.Event;
+import gxe.game.GameApplication;
+import gxe.particles.ParticleEffectSpec;
+import gxe.particles.ParticleWorld;
+import gxe.state.GameState;
+import gxe.state.GameStateHost;
+
+
+/**
+	How states, their scenes and transitions behave at the edges: when one throws, before the stage is there, when the
+	game's size isn't the stage's, and when they change each other from inside. Run with
+	`-cp tests -lib graphaxe-engine -main StateStackSmoke` on Neko.
+**/
+@:access(gxe.input.InputManager)
+class StateStackSmoke
+{
+	static inline var FRAME:Float = 1.0 / 60.0;
+
+	public static function main():Void
+	{
+		updateGoesOnAfterAnError();
+		changesGoOnAfterAnError();
+		particlesGoOnAfterAnError();
+		Sys.println("StateStackSmoke: passed");
+	}
+
+	/** An error in a state's update reaches the caller, and the next frame is one like any other. **/
+	static function updateGoesOnAfterAnError():Void
+	{
+		var game = new GameApplication(null, 64, 64);
+		var input = game.engine.input;
+		var state = new ScriptedState();
+		var next = new ScriptedState();
+		game.engine.switchState(state);
+		state.onUpdate = function()
+		{
+			state.context.switchState(next);
+			throw "update";
+		}
+		check(errorOf(() -> game.engine.update(FRAME)) == "update", "the error comes out of update");
+
+		// Presses from before the state entered are hidden from it, and would now be from everybody
+		check(input.edgeClock.floor == 0, "the state's view of the input ends with its update: " + input.edgeClock.floor);
+
+		state.onUpdate = null;
+		game.engine.update(FRAME);
+		check(state.updates == 2, "it updates in the next frame: " + state.updates);
+		check(game.currentState == next, "in which the switch it asked for before the error happens");
+		game.engine.update(FRAME);
+		check(next.updates == 1, "and the next state updates: " + next.updates);
+		game.engine.switchState(null);
+		check(game.currentState == null, "and later changes happen at once");
+		game.dispose();
+	}
+
+	/** The same for the hooks that run while the stack changes. **/
+	static function changesGoOnAfterAnError():Void
+	{
+		for (hook in ["create", "enter", "exit"])
+		{
+			var host = new GameStateHost();
+			var bad = new ScriptedState();
+			switch (hook)
+			{
+				case "create": bad.onCreate = () -> throw hook;
+				case "enter": bad.onEnter = () -> throw hook;
+				default: bad.onExit = () -> throw hook;
+			}
+			var error = errorOf(function()
+			{
+				host.switchState(bad);
+				host.switchState(new ScriptedState());
+			});
+			check(error == hook, "the error in " + hook + " comes out: " + error);
+			var good = new ScriptedState();
+			bad.onExit = null;
+			host.switchState(good);
+			check(host.currentState == good && host.numStates == 1, "after an error in " + hook + " states still switch");
+			host.update(FRAME);
+			check(good.updates == 1, "and update");
+			host.dispose();
+		}
+	}
+
+	/** And for particles, whose endings a game listens to. **/
+	static function particlesGoOnAfterAnError():Void
+	{
+		var world = new ParticleWorld();
+		var bad = world.play(new ParticleEffectSpec([]));
+		bad.addEventListener(Event.COMPLETE, _ -> throw "complete");
+		bad.stop();
+		var good = world.play(new ParticleEffectSpec([]));
+		good.stop();
+		check(errorOf(() -> world.update(FRAME)) == "complete", "the error comes out of the particles' update");
+		world.update(FRAME);
+		check(good.done && world.numEffects == 0, "and the next one moves every effect on: " + world.numEffects);
+		world.destroy();
+	}
+
+	static function errorOf(call:Void->Void):Dynamic
+	{
+		try call() catch (error:Dynamic) return error;
+		return null;
+	}
+
+	static function check(condition:Bool, label:String):Void
+	{
+		if (!condition) throw label;
+	}
+}
+
+/** A state whose hooks a test writes. **/
+private class ScriptedState extends GameState
+{
+	public var onCreate:Void->Void;
+	public var onEnter:Void->Void;
+	public var onExit:Void->Void;
+	public var onUpdate:Void->Void;
+	public var updates:Int = 0;
+
+	override public function create():Void
+	{
+		if (onCreate != null) onCreate();
+	}
+
+	override public function enter(previous:GameState):Void
+	{
+		if (onEnter != null) onEnter();
+	}
+
+	override public function exit(next:GameState):Void
+	{
+		if (onExit != null) onExit();
+	}
+
+	override public function update(delta:Float):Void
+	{
+		super.update(delta);
+		updates++;
+		if (onUpdate != null) onUpdate();
+	}
+}

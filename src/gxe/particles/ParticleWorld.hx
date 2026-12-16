@@ -110,6 +110,22 @@ class ParticleWorld extends BaseObject implements IAdvanceable
 	{
 		if (destroyed || !active || !exists || updating) return;
 		updating = true;
+		try
+		{
+			advanceEffects(delta);
+		}
+		catch (error:Dynamic)
+		{
+			// The error is the caller's, but the next frame still moves the effects on
+			updating = false;
+			throw error;
+		}
+		updating = false;
+		sweep();
+	}
+
+	private function advanceEffects(delta:Float):Void
+	{
 		// One played meanwhile, by another's ending say, starts with the next update
 		var playing = effects.length;
 		for (index in 0...playing)
@@ -123,8 +139,6 @@ class ParticleWorld extends BaseObject implements IAdvanceable
 				effect.dispose();
 			}
 		}
-		updating = false;
-		sweep();
 	}
 
 	/** Moves every effect on, from a juggler. */
