@@ -29,11 +29,13 @@ class CameraFollow2D
 	public var deadzone:Null<Rectangle>;
 	/** Additional world-space offset applied to the target. */
 	public var targetOffset(default, null):Point;
-	/** Lead amount based on target movement delta per update. */
+	/** Lead amount based on target movement delta per update. Screen by screen has none. */
 	public var followLead(default, null):Point;
 
 	private var _lastTargetPosition:Null<Point>;
 	private var _scrollTarget:Point;
+	private var _roomX:Int = 0;
+	private var _roomY:Int = 0;
 	/** Whether the deadzone is the style's, as `_styleZone` still has it, for a camera of `_styleSize`. */
 	private var _styled:Bool = false;
 	private var _styleZone:Null<Rectangle>;
@@ -249,7 +251,16 @@ class CameraFollow2D
 		var targetX = target.x + targetOffset.x;
 		var targetY = target.y + targetOffset.y;
 
-		if (deadzone == null)
+		if (style == SCREEN_BY_SCREEN && deadzone != null)
+		{
+			// Found from where the target is, not counted in screens passed: a target can jump over some, and a camera that
+			// glides, or is at its bounds, has it out of view for many frames. Zooming is about the view's middle, so rooms
+			// begin where the view does at a scroll of 0.
+			_roomX = roomOf(_roomX, targetX - (camera.width - camera.viewWidth) * 0.5, target.width, camera.viewWidth);
+			_roomY = roomOf(_roomY, targetY - (camera.height - camera.viewHeight) * 0.5, target.height, camera.viewHeight);
+			_scrollTarget.setTo(_roomX * camera.viewWidth, _roomY * camera.viewHeight);
+		}
+		else if (deadzone == null)
 		{
 			_scrollTarget.setTo(
 				targetX + target.width * 0.5 - camera.width * 0.5,
@@ -258,51 +269,28 @@ class CameraFollow2D
 		}
 		else
 		{
-			if (style == SCREEN_BY_SCREEN)
+			var edge = targetX - deadzone.x;
+			if (_scrollTarget.x > edge)
 			{
-				if (targetX >= camera.viewRight)
-				{
-					_scrollTarget.x += camera.viewWidth;
-				}
-				else if (targetX + target.width < camera.viewLeft)
-				{
-					_scrollTarget.x -= camera.viewWidth;
-				}
-
-				if (targetY >= camera.viewBottom)
-				{
-					_scrollTarget.y += camera.viewHeight;
-				}
-				else if (targetY + target.height < camera.viewTop)
-				{
-					_scrollTarget.y -= camera.viewHeight;
-				}
+				_scrollTarget.x = edge;
 			}
-			else
+
+			edge = targetX + target.width - deadzone.x - deadzone.width;
+			if (_scrollTarget.x < edge)
 			{
-				var edge = targetX - deadzone.x;
-				if (_scrollTarget.x > edge)
-				{
-					_scrollTarget.x = edge;
-				}
+				_scrollTarget.x = edge;
+			}
 
-				edge = targetX + target.width - deadzone.x - deadzone.width;
-				if (_scrollTarget.x < edge)
-				{
-					_scrollTarget.x = edge;
-				}
+			edge = targetY - deadzone.y;
+			if (_scrollTarget.y > edge)
+			{
+				_scrollTarget.y = edge;
+			}
 
-				edge = targetY - deadzone.y;
-				if (_scrollTarget.y > edge)
-				{
-					_scrollTarget.y = edge;
-				}
-
-				edge = targetY + target.height - deadzone.y - deadzone.height;
-				if (_scrollTarget.y < edge)
-				{
-					_scrollTarget.y = edge;
-				}
+			edge = targetY + target.height - deadzone.y - deadzone.height;
+			if (_scrollTarget.y < edge)
+			{
+				_scrollTarget.y = edge;
 			}
 
 			if (followLead.x != 0.0 || followLead.y != 0.0)
@@ -317,5 +305,14 @@ class CameraFollow2D
 				_lastTargetPosition.setTo(target.x, target.y);
 			}
 		}
+	}
+
+	/** The room along one axis that shows a target: the one it was in until it has left that altogether. */
+	private static function roomOf(room:Int, position:Float, size:Float, roomSize:Float):Int
+	{
+		if (roomSize <= 0.0) return room;
+		if (position >= (room + 1) * roomSize) return Math.floor(position / roomSize);
+		if (position + size < room * roomSize) return Math.floor((position + size) / roomSize);
+		return room;
 	}
 }

@@ -17,6 +17,7 @@ class CameraFollowSmoke
 	{
 		theZoneFitsTheCamera();
 		aZoneOfTheGamesOwnStays();
+		roomByRoom();
 		Sys.println("CameraFollowSmoke: passed");
 	}
 
@@ -67,6 +68,61 @@ class CameraFollowSmoke
 		camera.setSize(320.0, 180.0);
 		follow.update(FRAME);
 		check(follow.deadzone == null, "and none by assignment: " + follow.deadzone);
+	}
+
+	/** SCREEN_BY_SCREEN shows the room that the target is in, however it got there and however the camera moves. **/
+	static function roomByRoom():Void
+	{
+		var camera = new Camera2D(0.0, 0.0, 320.0, 180.0);
+		var target = new Target(100.0, 100.0);
+		var follow = new CameraFollow2D(camera).follow(target, SCREEN_BY_SCREEN);
+		function expect(x:Float, y:Float, label:String):Void
+		{
+			check(Math.abs(camera.scrollX - x) < 0.5 && Math.abs(camera.scrollY - y) < 0.5, '$label: ${camera.scrollX}, ${camera.scrollY}, not $x, $y');
+		}
+		function frames(count:Int):Void
+		{
+			for (_ in 0...count) follow.update(FRAME);
+		}
+
+		target.x = 310.0;
+		frames(3);
+		expect(0.0, 0.0, "it stays while a part of the target is still in the room");
+		target.x = 320.0;
+		frames(3);
+		expect(320.0, 0.0, "and moves on once it has left");
+		target.x = 300.0;
+		frames(3);
+		expect(320.0, 0.0, "the same the other way");
+		target.x = 280.0;
+		target.y = -40.0;
+		frames(3);
+		expect(0.0, -180.0, "where it leaves by a corner");
+
+		target.x = 1000.0;
+		target.y = 700.0;
+		follow.snapToTarget();
+		expect(960.0, 540.0, "a jump of several rooms takes one step");
+
+		follow.followLerp = 0.1;
+		target.x = 1300.0;
+		frames(200);
+		expect(1280.0, 540.0, "a camera that glides ends at the room next door");
+
+		follow.followLerp = 1.0;
+		camera.setScrollBounds(0.0, 1500.0, 0.0, 720.0);
+		target.x = 2000.0;
+		frames(60);
+		target.x = 1000.0;
+		frames(2);
+		expect(960.0, 540.0, "it doesn't count the frames that the target was out of bounds");
+
+		camera.zoom = 2.0;
+		target.x = 100.0;
+		target.y = 100.0;
+		frames(3);
+		check(camera.viewLeft <= 100.0 && camera.viewRight > 100.0 && camera.viewTop <= 100.0 && camera.viewBottom > 100.0,
+			'zoomed in, rooms are as big as the view: ${camera.viewLeft}, ${camera.viewTop}');
 	}
 
 	static function same(a:Rectangle, b:Rectangle):Bool
