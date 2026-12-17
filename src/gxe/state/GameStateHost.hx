@@ -556,6 +556,8 @@ class GameStateHost extends Sprite
 		state.__attachToHost(this);
 		// Presses made before it entered, the one that switched to it among them, show it no edges.
 		state.__pressFloor = nextPressSequence(state);
+		// Before create(), which lays things out by the camera, or gives it to a CameraFollow2D
+		if (__knowsSize()) state.__syncCameraSize(__knownWidth(), __knownHeight());
 		state.__ensureCreated();
 		stateStack.push(state);
 		contentRoot.addChild(state.contentRoot);

@@ -53,6 +53,7 @@ class GameSizeSmoke
 		var early = new SizedState();
 		game.engine.switchState(early);
 		check(early.sizes() == "320x180", "a state is told the game's size before the game is on a stage: " + early.sizes());
+		check(early.sizeAtCreate == "320x180", "and its camera has it as it is made: " + early.sizeAtCreate);
 
 		stage.addChild(game);
 		check(early.sizes() == "320x180", "and keeps it when it is: " + early.sizes());
@@ -60,6 +61,7 @@ class GameSizeSmoke
 		var late = new SizedState();
 		game.engine.switchState(late);
 		check(late.sizes() == "320x180", "a state that comes later has it too: " + late.sizes());
+		check(late.sizeAtCreate == "320x180", "also as it is made: " + late.sizeAtCreate);
 
 		var scene = new SizedScene();
 		late.setScene(scene);
@@ -105,6 +107,14 @@ private class SizedState extends GameState
 {
 	/** What `resize` was told last. **/
 	public var size:String;
+
+	/** The camera's in `create`, where a game looks at it to lay things out. **/
+	public var sizeAtCreate:String;
+
+	override public function create():Void
+	{
+		sizeAtCreate = camera2D.width + "x" + camera2D.height;
+	}
 
 	/** That, if the camera and the context say the same. **/
 	public function sizes():String
