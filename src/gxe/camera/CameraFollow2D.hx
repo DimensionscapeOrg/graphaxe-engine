@@ -25,7 +25,7 @@ class CameraFollow2D
 	public var style:CameraFollowStyle2D = LOCKON;
 	/** Follow smoothing amount where `1.0` snaps immediately. */
 	public var followLerp:Float = 1.0;
-	/** Optional deadzone in camera raw viewport units. */
+	/** Optional deadzone in camera raw viewport units. A style's own follows the camera's size; one set here stays. */
 	public var deadzone:Null<Rectangle>;
 	/** Additional world-space offset applied to the target. */
 	public var targetOffset(default, null):Point;
@@ -34,6 +34,10 @@ class CameraFollow2D
 
 	private var _lastTargetPosition:Null<Point>;
 	private var _scrollTarget:Point;
+	/** Whether the deadzone is the style's, as `_styleZone` still has it, for a camera of `_styleSize`. */
+	private var _styled:Bool = false;
+	private var _styleZone:Null<Rectangle>;
+	private var _styleSize:Point;
 
 	/**
 	 * Creates a follow helper for a `Camera2D`.
@@ -46,6 +50,7 @@ class CameraFollow2D
 		targetOffset = new Point();
 		followLead = new Point();
 		_scrollTarget = new Point();
+		_styleSize = new Point();
 	}
 
 	/**
@@ -114,6 +119,7 @@ class CameraFollow2D
 	{
 		if (deadzone == null) deadzone = new Rectangle();
 		deadzone.setTo(x, y, width, height);
+		_styled = false;
 		return this;
 	}
 
@@ -125,6 +131,7 @@ class CameraFollow2D
 	public function clearDeadzone():CameraFollow2D
 	{
 		deadzone = null;
+		_styled = false;
 		return this;
 	}
 
@@ -182,11 +189,23 @@ class CameraFollow2D
 		return this;
 	}
 
+	/** Makes the style's deadzone anew for a camera that got its size, or was given, later. */
+	private function fitDeadzone():Void
+	{
+		if (!_styled || (camera.width == _styleSize.x && camera.height == _styleSize.y)) return;
+		// Unless the game changed it in place, which makes it the game's
+		if (_styleZone == null ? deadzone == null : _styleZone.equals(deadzone)) applyStyle();
+		else _styled = false;
+	}
+
 	private function applyStyle():Void
 	{
 		if (camera == null)
 		{
 			deadzone = null;
+			_styled = true;
+			_styleZone = null;
+			_styleSize.setTo(-1.0, -1.0);
 			return;
 		}
 
@@ -216,11 +235,16 @@ class CameraFollow2D
 			case NO_DEAD_ZONE:
 				deadzone = null;
 		}
+
+		_styled = true;
+		_styleSize.setTo(camera.width, camera.height);
+		_styleZone = deadzone != null ? deadzone.clone() : null;
 	}
 
 	private function updateFollowTarget():Void
 	{
 		if (camera == null || target == null) return;
+		fitDeadzone();
 
 		var targetX = target.x + targetOffset.x;
 		var targetY = target.y + targetOffset.y;

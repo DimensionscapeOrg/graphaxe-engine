@@ -106,6 +106,7 @@ private class EngineTests extends Test
 @:access(AssetResidencySmoke)
 @:access(AssetStagingSmoke)
 @:access(BatchShaderWarmupSmoke)
+@:access(CameraFollowSmoke)
 @:access(CompressedResidencySmoke)
 @:access(ExternalTextureBindingSmoke)
 @:access(GameSizeSmoke)
@@ -210,6 +211,12 @@ private class EngineSmokeTests extends Test
 	function testBatchShaderWarmup():Void
 	{
 		BatchShaderWarmupSmoke.main();
+		Assert.pass();
+	}
+
+	function testCameraFollow():Void
+	{
+		CameraFollowSmoke.main();
 		Assert.pass();
 	}
 
