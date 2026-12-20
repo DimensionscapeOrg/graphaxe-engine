@@ -125,6 +125,7 @@ private class EngineTests extends Test
 @:access(PngTextureResidencySmoke)
 @:access(ProducerTreeResidencySmoke)
 @:access(PublicationShaderSmoke)
+@:access(RandomSmoke)
 @:access(RenderStats3DSmoke)
 @:access(RendererLifecycleSmoke)
 @:access(ResidencyCostSmoke)
@@ -325,6 +326,12 @@ private class EngineSmokeTests extends Test
 	function testPublicationShader():Void
 	{
 		PublicationShaderSmoke.main();
+		Assert.pass();
+	}
+
+	function testRandom():Void
+	{
+		RandomSmoke.main();
 		Assert.pass();
 	}
 

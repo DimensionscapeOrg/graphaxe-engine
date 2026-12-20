@@ -292,6 +292,8 @@ class Random
 
 	private inline function set_currentSeed(value:Int):Int
 	{
+		// The second of a pair of normal numbers, if one is kept, is of the seed before
+		hasFloatNormalSpare = false;
 		return Std.int(internalSeed = rangeBound(value));
 	}
 
