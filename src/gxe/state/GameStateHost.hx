@@ -274,6 +274,7 @@ class GameStateHost extends Sprite
 			{
 				state.__syncCameraSize(width, height);
 				state.resize(width, height);
+				if (state.scene != null) state.scene.resize(width, height);
 				state.__applyContentCamera2D();
 			}
 		}
@@ -558,6 +559,8 @@ class GameStateHost extends Sprite
 		state.__pressFloor = nextPressSequence(state);
 		// Before create(), which lays things out by the camera, or gives it to a CameraFollow2D
 		if (__knowsSize()) state.__syncCameraSize(__knownWidth(), __knownHeight());
+		// One that create() sets hears of the size as it is set
+		var earlierScene = state.scene;
 		state.__ensureCreated();
 		stateStack.push(state);
 		contentRoot.addChild(state.contentRoot);
@@ -576,6 +579,7 @@ class GameStateHost extends Sprite
 		{
 			state.__syncCameraSize(__knownWidth(), __knownHeight());
 			state.resize(__knownWidth(), __knownHeight());
+			if (earlierScene != null && earlierScene == state.scene) earlierScene.resize(__knownWidth(), __knownHeight());
 		}
 		state.__applyContentCamera2D();
 	}

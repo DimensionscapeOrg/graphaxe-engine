@@ -4,6 +4,7 @@ import gx.events.Event;
 import gxe.game.GameApplication;
 import gxe.particles.ParticleEffectSpec;
 import gxe.particles.ParticleWorld;
+import gxe.scene.GameScene;
 import gxe.state.GameState;
 import gxe.state.GameStateHost;
 
@@ -23,6 +24,8 @@ class StateStackSmoke
 		updateGoesOnAfterAnError();
 		changesGoOnAfterAnError();
 		particlesGoOnAfterAnError();
+		sceneRootsMadeLater();
+		scenesHearOfTheSize();
 		Sys.println("StateStackSmoke: passed");
 	}
 
@@ -99,6 +102,57 @@ class StateStackSmoke
 		world.destroy();
 	}
 
+	/** A scene's optional roots show from when they are first used, also if that is after it became the active one. **/
+	static function sceneRootsMadeLater():Void
+	{
+		var game = new GameApplication(null, 64, 64);
+		var state = new GameState();
+		game.engine.switchState(state);
+		var scene = new GameScene();
+		state.setScene(scene);
+		check(state.contentRoot.numChildren == 1 && game.stateHost.hudRoot == null, "a scene makes no root that it doesn't use");
+
+		check(scene.hudRoot.parent == state.hudRoot, "the HUD root is in the state's");
+		check(scene.overlayRoot.parent == state.overlayRoot, "the overlay root too");
+		check(scene.underlayRoot.parent == state.underlayRoot, "and the underlay root");
+		check(scene.scene3D.parent == state.scene3D, "and the 3D root");
+		check(game.stateHost.hudRoot != null && state.scene3D.parent == game.stage3D, "all of which the game shows");
+
+		var next = new GameScene();
+		var hud = next.hudRoot;
+		check(hud.parent == null, "a scene that isn't active shows nothing");
+		var old = scene.hudRoot;
+		state.setScene(next);
+		check(hud.parent == state.hudRoot && old.parent == null, "until it is, and the one before it goes");
+		game.dispose();
+	}
+
+	/** The active scene is told of a new size like its state. **/
+	static function scenesHearOfTheSize():Void
+	{
+		var game = new GameApplication(null, 64, 64);
+		var state = new ScriptedState();
+		game.engine.switchState(state);
+		var scene = new ScriptedScene();
+		state.setScene(scene);
+		check(scene.sizes.join(" ") == "64x64", "a scene begins with the game's size: " + scene.sizes.join(" "));
+		game.setGameSize(320, 180);
+		check(scene.sizes.join(" ") == "64x64 320x180", "and hears of a new one, once: " + scene.sizes.join(" "));
+
+		var early = new ScriptedState();
+		var earlyScene = new ScriptedScene();
+		early.setScene(earlyScene);
+		game.engine.switchState(early);
+		check(earlyScene.sizes.join(" ") == "320x180", "one set before its state has a game hears when it does: " + earlyScene.sizes.join(" "));
+
+		var usual = new ScriptedState();
+		var usualScene = new ScriptedScene();
+		usual.onCreate = () -> usual.setScene(usualScene);
+		game.engine.switchState(usual);
+		check(usualScene.sizes.join(" ") == "320x180", "and one set in create() once: " + usualScene.sizes.join(" "));
+		game.dispose();
+	}
+
 	static function errorOf(call:Void->Void):Dynamic
 	{
 		try call() catch (error:Dynamic) return error;
@@ -140,5 +194,18 @@ private class ScriptedState extends GameState
 		super.update(delta);
 		updates++;
 		if (onUpdate != null) onUpdate();
+	}
+
+	// Says nothing of the scene, as an override that only thinks of its own things
+	override public function resize(width:Float, height:Float):Void {}
+}
+
+private class ScriptedScene extends GameScene
+{
+	public var sizes:Array<String> = [];
+
+	override public function resize(width:Float, height:Float):Void
+	{
+		sizes.push(width + "x" + height);
 	}
 }

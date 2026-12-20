@@ -111,6 +111,8 @@ class GameScene extends BaseObject
 		{
 			underlayBucket = new Sprite();
 			underlayBucket.name = "sceneUnderlayRoot";
+			// While the scene is active nobody else will: attaching it took the roots there were
+			if (state != null) state.underlayRoot.addChild(underlayBucket);
 		}
 		return underlayBucket;
 	}
@@ -121,6 +123,7 @@ class GameScene extends BaseObject
 		{
 			overlayBucket = new Sprite();
 			overlayBucket.name = "sceneOverlayRoot";
+			if (state != null) state.overlayRoot.addChild(overlayBucket);
 		}
 		return overlayBucket;
 	}
@@ -131,6 +134,7 @@ class GameScene extends BaseObject
 		{
 			hudBucket = new Sprite();
 			hudBucket.name = "sceneHudRoot";
+			if (state != null) state.hudRoot.addChild(hudBucket);
 		}
 		return hudBucket;
 	}
@@ -141,6 +145,7 @@ class GameScene extends BaseObject
 		{
 			scene3DRoot = new Sprite3D();
 			scene3DRoot.name = "scene3D";
+			if (state != null) state.scene3D.addChild(scene3DRoot);
 		}
 		return scene3DRoot;
 	}
