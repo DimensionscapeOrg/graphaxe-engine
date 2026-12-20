@@ -121,6 +121,7 @@ private class EngineTests extends Test
 @:access(ObjectCompositionSmoke)
 @:access(ParticleDataSmoke)
 @:access(ParticleSmoke)
+@:access(PathSmoke)
 @:access(PhysicsSmoke)
 @:access(PngTextureResidencySmoke)
 @:access(ProducerTreeResidencySmoke)
@@ -302,6 +303,12 @@ private class EngineSmokeTests extends Test
 	function testParticle():Void
 	{
 		ParticleSmoke.main();
+		Assert.pass();
+	}
+
+	function testPath():Void
+	{
+		PathSmoke.main();
 		Assert.pass();
 	}
 

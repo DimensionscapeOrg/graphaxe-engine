@@ -14,6 +14,8 @@ class NavGraph3D implements IPathGraph
 	private var enabled:Array<Bool> = [];
 	private var neighborIds:Array<Array<Int>> = [];
 	private var positions:Array<Vector3D> = [];
+	/** The least that a unit of distance costs on any connection that can be walked, or -1 while it isn't known. */
+	private var leastUnitCost:Float = -1.0;
 
 	public var numNodes(get, never):Int;
 
@@ -33,6 +35,7 @@ class NavGraph3D implements IPathGraph
 	{
 		validateNodeId(nodeId);
 		positions[nodeId].setTo(x, y, z, w);
+		leastUnitCost = -1.0;
 	}
 
 	public function getNodePosition(nodeId:Int, ?out:Vector3D):Vector3D
@@ -45,6 +48,7 @@ class NavGraph3D implements IPathGraph
 	public function setNodeEnabled(nodeId:Int, value:Bool):Bool
 	{
 		validateNodeId(nodeId);
+		if (enabled[nodeId] != value) leastUnitCost = -1.0;
 		enabled[nodeId] = value;
 		return value;
 	}
@@ -116,12 +120,31 @@ class NavGraph3D implements IPathGraph
 	{
 		validateNodeId(fromNodeId);
 		validateNodeId(goalNodeId);
-		return distanceBetween(fromNodeId, goalNodeId);
+		// More than a path can cost would have A* pass over the cheapest one
+		if (leastUnitCost < 0.0) leastUnitCost = findLeastUnitCost();
+		return distanceBetween(fromNodeId, goalNodeId) * leastUnitCost;
 	}
 
 	private inline function get_numNodes():Int
 	{
 		return positions.length;
+	}
+
+	private function findLeastUnitCost():Float
+	{
+		var least = 1.0;
+		for (nodeId in 0...positions.length)
+		{
+			if (!enabled[nodeId]) continue;
+			for (neighborId in neighborIds[nodeId])
+			{
+				var distance = distanceBetween(nodeId, neighborId);
+				if (!enabled[neighborId] || distance == 0.0) continue;
+				var unitCost = edgeCosts[nodeId].get(neighborId) / distance;
+				if (unitCost < least) least = unitCost;
+			}
+		}
+		return least;
 	}
 
 	private function connectOneWay(fromNodeId:Int, toNodeId:Int, cost:Float):Void
@@ -131,6 +154,7 @@ class NavGraph3D implements IPathGraph
 			neighborIds[fromNodeId].push(toNodeId);
 		}
 		edgeCosts[fromNodeId].set(toNodeId, cost);
+		leastUnitCost = -1.0;
 	}
 
 	private function disconnectOneWay(fromNodeId:Int, toNodeId:Int):Void
@@ -142,6 +166,7 @@ class NavGraph3D implements IPathGraph
 			neighbors.splice(index, 1);
 		}
 		edgeCosts[fromNodeId].remove(toNodeId);
+		leastUnitCost = -1.0;
 	}
 
 	private inline function distanceBetween(nodeA:Int, nodeB:Int):Float
