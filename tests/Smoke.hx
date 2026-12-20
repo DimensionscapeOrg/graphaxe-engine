@@ -323,6 +323,11 @@ private class SmokeState extends GameState
 	}
 }
 
+private class SmokePlainService
+{
+	public function new() {}
+}
+
 private class SmokeStateService extends BaseObject
 {
 	public var label:String;
@@ -826,6 +831,15 @@ class Smoke
 		if (removedService != stateService || serviceState.context.hasService(SmokeStateService) || !destroyableService.destroyed)
 		{
 			throw "State service cleanup smoke failure.";
+		}
+		// Any class is a service, with a destroy() or not
+		var plainService = new SmokePlainService();
+		serviceState.context.setService(SmokePlainService, plainService);
+		var doomedService = serviceState.context.setService(SmokeStateService, new SmokeStateService("doomed"));
+		if (serviceState.context.removeService(SmokePlainService, true) != plainService || serviceState.context.hasService(SmokePlainService)
+			|| serviceState.context.removeService(SmokeStateService, true) != doomedService || !doomedService.destroyed)
+		{
+			throw "State service removal smoke failure.";
 		}
 	}
 

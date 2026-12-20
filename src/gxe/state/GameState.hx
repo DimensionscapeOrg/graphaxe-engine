@@ -8,7 +8,6 @@ import gxe.camera.Camera3D;
 import gxe.display3d.Sprite3D;
 import gxe.BaseObject;
 import gxe.scene.GameScene;
-import gxe.utils.CleanupUtil;
 
 /**
  * Composition-root state object.
@@ -335,7 +334,7 @@ class GameState extends BaseObject
 		var key = Type.getClassName(cls);
 		var service:Null<T> = cast services.get(key);
 		services.remove(key);
-		if (destroyService) CleanupUtil.destroy(cast service);
+		if (destroyService) destroyServiceValue(service);
 		return service;
 	}
 
