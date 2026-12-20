@@ -157,6 +157,9 @@ class GameStateHost extends Sprite
 	/**
 	 * Plays a transition overlay without mutating the state stack.
 	 *
+	 * The host destroys a transition when it ends or another takes its place, so make a new one for
+	 * each time. Playing the one that is playing starts it over.
+	 *
 	 * @param transition Transition instance to play.
 	 * @param fromState Optional source-state context.
 	 * @param toState Optional destination-state context.
@@ -616,7 +619,8 @@ class GameStateHost extends Sprite
 	{
 		if (nextTransition == null || nextTransition.destroyed) return;
 
-		stopTransition();
+		// Stopping destroys: the one that is playing starts over instead
+		if (nextTransition != transition) stopTransition();
 
 		transition = nextTransition;
 		transition.__attachToHost(this, fromState, toState);

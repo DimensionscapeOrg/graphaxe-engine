@@ -7,6 +7,7 @@ import gxe.particles.ParticleWorld;
 import gxe.scene.GameScene;
 import gxe.state.GameState;
 import gxe.state.GameStateHost;
+import gxe.state.transitions.ColorFadeTransition;
 
 
 /**
@@ -26,6 +27,7 @@ class StateStackSmoke
 		particlesGoOnAfterAnError();
 		sceneRootsMadeLater();
 		scenesHearOfTheSize();
+		transitionsStartOver();
 		Sys.println("StateStackSmoke: passed");
 	}
 
@@ -153,6 +155,33 @@ class StateStackSmoke
 		game.dispose();
 	}
 
+	/** Playing the transition that is playing starts it over; another one takes its place. **/
+	static function transitionsStartOver():Void
+	{
+		var host = new GameStateHost();
+		host.resize(64, 64);
+		var fade = new ColorFadeTransition(0.5);
+		host.playTransition(fade);
+		host.update(0.4);
+		check(fade.overlay.alpha < 0.5, "a fade fades");
+		var error = errorOf(() -> host.playTransition(fade));
+		check(error == null, "playing it again is no error: " + error);
+		check(host.transition == fade && !fade.destroyed && fade.overlay.alpha == 1.0, "and starts it over");
+		host.update(0.4);
+		var state = new ScriptedState();
+		host.transitionTo(state, fade);
+		check(host.currentState == state && fade.toState == state && fade.overlay.alpha == 1.0, "also when a state comes with it");
+		host.update(0.6);
+		check(fade.destroyed && host.transition == null, "it ends as ever");
+
+		var first = new ColorFadeTransition(0.5);
+		var second = new ColorFadeTransition(0.5);
+		host.playTransition(first);
+		host.playTransition(second);
+		check(first.destroyed && host.transition == second, "another one takes its place");
+		host.dispose();
+	}
+
 	static function errorOf(call:Void->Void):Dynamic
 	{
 		try call() catch (error:Dynamic) return error;
@@ -203,6 +232,35 @@ private class ScriptedState extends GameState
 private class ScriptedScene extends GameScene
 {
 	public var sizes:Array<String> = [];
+	public var onUpdate:Void->Void;
+	public var updates:Int = 0;
+
+	var name:String;
+	var log:Array<String>;
+
+	public function new(?name:String, ?log:Array<String>)
+	{
+		super();
+		this.name = name;
+		this.log = log;
+	}
+
+	override public function enter(previous:GameScene):Void
+	{
+		if (log != null) log.push(name + ".enter");
+	}
+
+	override public function exit(next:GameScene):Void
+	{
+		if (log != null) log.push(name + ".exit");
+	}
+
+	override public function update(delta:Float):Void
+	{
+		super.update(delta);
+		updates++;
+		if (onUpdate != null) onUpdate();
+	}
 
 	override public function resize(width:Float, height:Float):Void
 	{
