@@ -77,6 +77,11 @@ class GameState extends BaseObject
 	private var overlayBucket:Sprite;
 	private var hudBucket:Sprite;
 	private var scene3DRoot:Sprite3D;
+	private var updatingScene:Bool = false;
+	/** A change of scene asked for while the scene updates: the next one, and whether the one before it is destroyed. */
+	private var sceneChangeQueued:Bool = false;
+	private var queuedScene:GameScene;
+	private var destroyQueuedOver:Bool = true;
 
 	/**
 	 * Creates the default 2D content root plus default 2D/3D cameras.
@@ -121,25 +126,72 @@ class GameState extends BaseObject
 	{
 		if (scene != null && scene.exists && scene.active && !scene.destroyed)
 		{
-			scene.update(delta);
+			updatingScene = true;
+			try
+			{
+				scene.update(delta);
+			}
+			catch (error:Dynamic)
+			{
+				updatingScene = false;
+				throw error;
+			}
+			updatingScene = false;
 		}
+
+		if (sceneChangeQueued) changeScene(queuedScene, destroyQueuedOver);
 	}
 
 	/**
 	 * Replaces the active scene hosted by this state.
+	 *
+	 * From inside the scene's own update, the change waits until that is over: the scene is
+	 * destroyed by it. The last change asked for is the one that is made.
 	 *
 	 * @param next Scene that should become active. Pass `null` to clear the current scene.
 	 * @return The new active scene, or `null` when the scene was cleared.
 	 */
 	public function setScene(next:GameScene):Null<GameScene>
 	{
-		if (scene == next) return scene;
+		if (!queueSceneChange(next, true)) changeScene(next, true);
+		return next;
+	}
+
+	/**
+	 * Clears the current scene, or, from inside its own update, does so when that is over.
+	 *
+	 * @param destroyScene When `true`, destroys the removed scene after detaching it.
+	 * @return The scene that was cleared, or `null` when there was none.
+	 */
+	public function clearScene(destroyScene:Bool = true):Null<GameScene>
+	{
+		var previous = scene;
+		if (!queueSceneChange(null, destroyScene)) changeScene(null, destroyScene);
+		return previous;
+	}
+
+	/** Leaves a change for the end of the scene's update, if it is in one. **/
+	private function queueSceneChange(next:GameScene, destroyPrevious:Bool):Bool
+	{
+		if (!updatingScene) return false;
+		sceneChangeQueued = true;
+		queuedScene = next;
+		destroyQueuedOver = destroyPrevious;
+		return true;
+	}
+
+	private function changeScene(next:GameScene, destroyPrevious:Bool):Void
+	{
+		// One left by an update that threw is out of date too
+		sceneChangeQueued = false;
+		queuedScene = null;
+		if (scene == next) return;
 
 		var previous = scene;
 		if (previous != null)
 		{
 			previous.exit(next);
-			detachScene(previous, true);
+			detachScene(previous, destroyPrevious);
 		}
 
 		scene = next;
@@ -148,23 +200,6 @@ class GameState extends BaseObject
 			attachScene(next);
 			next.enter(previous);
 		}
-		return scene;
-	}
-
-	/**
-	 * Clears the current scene.
-	 *
-	 * @param destroyScene When `true`, destroys the removed scene after detaching it.
-	 * @return The scene that was cleared, or `null` when there was none.
-	 */
-	public function clearScene(destroyScene:Bool = true):Null<GameScene>
-	{
-		if (scene == null) return null;
-		var previous = scene;
-		previous.exit(null);
-		detachScene(previous, destroyScene);
-		scene = null;
-		return previous;
 	}
 
 	/**
@@ -327,7 +362,8 @@ class GameState extends BaseObject
 	override public function destroy():Void
 	{
 		if (destroyed) return;
-		clearScene(true);
+		// Now, also from inside the scene's update: there is no later
+		changeScene(null, true);
 		clearServices(true);
 		disposeRoot(contentRoot);
 		disposeRoot(underlayBucket);

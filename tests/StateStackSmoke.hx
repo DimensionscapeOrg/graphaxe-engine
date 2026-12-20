@@ -27,6 +27,7 @@ class StateStackSmoke
 		particlesGoOnAfterAnError();
 		sceneRootsMadeLater();
 		scenesHearOfTheSize();
+		scenesReplaceThemselves();
 		transitionsStartOver();
 		Sys.println("StateStackSmoke: passed");
 	}
@@ -152,6 +153,74 @@ class StateStackSmoke
 		usual.onCreate = () -> usual.setScene(usualScene);
 		game.engine.switchState(usual);
 		check(usualScene.sizes.join(" ") == "320x180", "and one set in create() once: " + usualScene.sizes.join(" "));
+		game.dispose();
+	}
+
+	/** A scene can ask for the next one from its own update, and is whole until that is over. **/
+	static function scenesReplaceThemselves():Void
+	{
+		var game = new GameApplication(null, 64, 64);
+		var state = new GameState();
+		game.engine.switchState(state);
+		var log:Array<String> = [];
+		var title = new ScriptedScene("title", log);
+		var play = new ScriptedScene("play", log);
+		title.onUpdate = function()
+		{
+			state.setScene(play);
+			log.push(title.contentRoot != null && title.state == state ? "whole" : "gone");
+		}
+		state.setScene(title);
+		check(state.scene == title, "outside an update a scene is set at once");
+		log.resize(0);
+		game.engine.update(FRAME);
+		check(log.join(" ") == "whole title.exit play.enter", "the change waits for the update to end: " + log.join(" "));
+		check(state.scene == play && title.destroyed, "and then happens");
+		game.engine.update(FRAME);
+		check(play.updates == 1, "the next one updates from the next frame on: " + play.updates);
+
+		// The last word counts
+		log.resize(0);
+		var never = new ScriptedScene("never", log);
+		play.onUpdate = function()
+		{
+			state.setScene(never);
+			state.clearScene();
+		}
+		game.engine.update(FRAME);
+		check(state.scene == null && log.join(" ") == "play.exit" && play.destroyed, "a later wish replaces an earlier one: " + log.join(" "));
+
+		log.resize(0);
+		var bad = new ScriptedScene("bad", log);
+		var good = new ScriptedScene("good", log);
+		state.setScene(bad);
+		bad.onUpdate = function()
+		{
+			state.setScene(good);
+			throw "scene";
+		}
+		check(errorOf(() -> game.engine.update(FRAME)) == "scene", "an error in a scene's update comes out");
+		bad.onUpdate = null;
+		game.engine.update(FRAME);
+		check(state.scene == good, "and the change it asked for still comes");
+		good.onUpdate = function()
+		{
+			state.setScene(never);
+			throw "scene";
+		}
+		errorOf(() -> game.engine.update(FRAME));
+		state.setScene(good = new ScriptedScene("better", log));
+		game.engine.update(FRAME);
+		check(state.scene == good, "unless there was another since");
+
+		// A state that goes in the same update takes its scene along
+		good.onUpdate = function()
+		{
+			state.setScene(new ScriptedScene("late", log));
+			game.engine.switchState(null);
+		}
+		game.engine.update(FRAME);
+		check(state.destroyed && good.destroyed && game.currentState == null, "a state that ends in its scene's update ends well");
 		game.dispose();
 	}
 
