@@ -316,7 +316,9 @@ class Model3D extends DisplayObjectContainer3D
 			vertexData:VertexData, color:Int):Int
 	{
 		if (token == null || token.length == 0) return -1;
-		var cached = vertexLookup.get(token);
+		// A negative index counts back from the last one so far, so the same token is another vertex further on
+		var relative = token.indexOf("-") >= 0;
+		var cached = relative ? null : vertexLookup.get(token);
 		if (cached != null) return cached;
 
 		var segments = token.split("/");
@@ -335,6 +337,14 @@ class Model3D extends DisplayObjectContainer3D
 		if (segments.length > 2 && segments[2] != null && segments[2].length > 0)
 		{
 			normalIndex = resolveObjIndex(Std.parseInt(segments[2]), normals.length);
+		}
+
+		var key = token;
+		if (relative)
+		{
+			key = (positionIndex + 1) + "/" + (texCoordIndex + 1) + "/" + (normalIndex + 1);
+			cached = vertexLookup.get(key);
+			if (cached != null) return cached;
 		}
 
 		var vertexIndex = vertexData.numVertices;
@@ -366,7 +376,7 @@ class Model3D extends DisplayObjectContainer3D
 			vertexData.setFloat3(vertexIndex, Mesh3D.NORMAL_OFFSET, 0.0, 0.0, 0.0);
 		}
 
-		vertexLookup.set(token, vertexIndex);
+		vertexLookup.set(key, vertexIndex);
 		return vertexIndex;
 	}
 

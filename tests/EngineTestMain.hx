@@ -117,6 +117,7 @@ private class EngineTests extends Test
 @:access(InputTouchSmoke)
 @:access(ManagedRenderStateSmoke)
 @:access(MixedResidencySamplesSmoke)
+@:access(ModelImportSmoke)
 @:access(ModelPublicationShaderSmoke)
 @:access(ObjectCompositionSmoke)
 @:access(ParticleDataSmoke)
@@ -279,6 +280,12 @@ private class EngineSmokeTests extends Test
 	function testMixedResidencySamples():Void
 	{
 		MixedResidencySamplesSmoke.main();
+		Assert.pass();
+	}
+
+	function testModelImport():Void
+	{
+		ModelImportSmoke.main();
 		Assert.pass();
 	}
 
