@@ -323,16 +323,14 @@ private class GltfParseContext
 
 		for (vertexID in 0...positionAccessor.count)
 		{
-			var position = positionAccessor.readVec3(vertexID);
-			var skinnedPosition = position;
-			if (skin != null
+			// Joints place what they move in the scene: the node that a skinned mesh hangs from doesn't count
+			var skinned = skin != null
 				&& jointsAccessor != null && jointsAccessor.valid && jointsAccessor.count > vertexID
-				&& weightsAccessor != null && weightsAccessor.valid && weightsAccessor.count > vertexID)
-			{
-				skinnedPosition = skin.transformPoint(position.x, position.y, position.z, jointsAccessor.readInt4(vertexID), weightsAccessor.readFloat4(vertexID));
-			}
-
-			var transformedPosition = world.transformPoint(skinnedPosition.x, skinnedPosition.y, skinnedPosition.z);
+				&& weightsAccessor != null && weightsAccessor.valid && weightsAccessor.count > vertexID;
+			var position = positionAccessor.readVec3(vertexID);
+			var transformedPosition = skinned
+				? skin.transformPoint(position.x, position.y, position.z, jointsAccessor.readInt4(vertexID), weightsAccessor.readFloat4(vertexID))
+				: world.transformPoint(position.x, position.y, position.z);
 			mesh.vertexData.setFloat3(vertexID, Mesh3D.POSITION_OFFSET, transformedPosition.x, transformedPosition.y, transformedPosition.z);
 
 			if (texCoordAccessor != null && texCoordAccessor.valid && texCoordAccessor.count > vertexID)
@@ -348,15 +346,9 @@ private class GltfParseContext
 			if (normalAccessor != null && normalAccessor.valid && normalAccessor.count > vertexID)
 			{
 				var normal = normalAccessor.readVec3(vertexID);
-				var skinnedNormal = normal;
-				if (skin != null
-					&& jointsAccessor != null && jointsAccessor.valid && jointsAccessor.count > vertexID
-					&& weightsAccessor != null && weightsAccessor.valid && weightsAccessor.count > vertexID)
-				{
-					skinnedNormal = skin.transformDirection(normal.x, normal.y, normal.z, jointsAccessor.readInt4(vertexID), weightsAccessor.readFloat4(vertexID));
-				}
-
-				var transformedNormal = world.transformDirection(skinnedNormal.x, skinnedNormal.y, skinnedNormal.z);
+				var transformedNormal = skinned
+					? skin.transformDirection(normal.x, normal.y, normal.z, jointsAccessor.readInt4(vertexID), weightsAccessor.readFloat4(vertexID))
+					: world.transformDirection(normal.x, normal.y, normal.z);
 				mesh.vertexData.setFloat3(vertexID, Mesh3D.NORMAL_OFFSET, transformedNormal.x, transformedNormal.y, transformedNormal.z);
 			}
 			else

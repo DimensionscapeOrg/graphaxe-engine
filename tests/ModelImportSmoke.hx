@@ -15,6 +15,7 @@ class ModelImportSmoke
 	{
 		relativeObjIndices();
 		gltfTint();
+		gltfSkin();
 		Sys.println("ModelImportSmoke: passed");
 	}
 
@@ -45,6 +46,20 @@ class ModelImportSmoke
 		var model = Model3D.fromGltfString(gltf('{"mesh":0}', '{"pbrMetallicRoughness":{"baseColorFactor":[0.5,1,0.25,1]}}'), null, 0x804020);
 		check(color(model.getMeshes()[0]) == "64,64,8", "and by it with one: " + color(model.getMeshes()[0]));
 		model.dispose();
+	}
+
+	/** Joints place a skinned mesh, and the node it hangs from doesn't; that one places a mesh without a skin. **/
+	static function gltfSkin():Void
+	{
+		var joint = '{"translation":[0,5,0]}';
+		var skinned = Model3D.fromGltfString(gltf('{"mesh":0,"skin":0,"translation":[10,0,0],"rotation":[0,0,1,0]},' + joint, null));
+		check(positions(skinned.getMeshes()[0]) == "0,5,0 1,5,0 0,6,0", "a skinned mesh is where its joint is: " + positions(skinned.getMeshes()[0]));
+		check(normal(skinned.getMeshes()[0]) == "1,0,0", "and faces the way that takes it: " + normal(skinned.getMeshes()[0]));
+		skinned.dispose();
+
+		var plain = Model3D.fromGltfString(gltf('{"mesh":0,"translation":[10,0,0]},' + joint, null));
+		check(positions(plain.getMeshes()[0]) == "10,0,0 11,0,0 10,1,0", "one without a skin is where its node is: " + positions(plain.getMeshes()[0]));
+		plain.dispose();
 	}
 
 	/** A triangle that hangs from the first of `nodes`, wholly on the joint that is the second. **/
