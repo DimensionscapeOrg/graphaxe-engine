@@ -2,6 +2,8 @@ package;
 
 import gxe.display3d.Mesh3D;
 import gxe.display3d.Model3D;
+import haxe.crypto.Base64;
+import haxe.io.BytesOutput;
 
 /**
 	What `Model3D` makes of OBJ and glTF files, vertex by vertex. Run with
@@ -12,6 +14,7 @@ class ModelImportSmoke
 	public static function main():Void
 	{
 		relativeObjIndices();
+		gltfTint();
 		Sys.println("ModelImportSmoke: passed");
 	}
 
@@ -30,6 +33,40 @@ class ModelImportSmoke
 		model.dispose();
 	}
 
+	/** The tint and a material's colour multiply, each once. **/
+	static function gltfTint():Void
+	{
+		for (material in [null, "{}", '{"pbrMetallicRoughness":{}}'])
+		{
+			var model = Model3D.fromGltfString(gltf('{"mesh":0}', material), null, 0x804020);
+			check(color(model.getMeshes()[0]) == "128,64,32", 'a tint is itself without a colour ($material): ' + color(model.getMeshes()[0]));
+			model.dispose();
+		}
+		var model = Model3D.fromGltfString(gltf('{"mesh":0}', '{"pbrMetallicRoughness":{"baseColorFactor":[0.5,1,0.25,1]}}'), null, 0x804020);
+		check(color(model.getMeshes()[0]) == "64,64,8", "and by it with one: " + color(model.getMeshes()[0]));
+		model.dispose();
+	}
+
+	/** A triangle that hangs from the first of `nodes`, wholly on the joint that is the second. **/
+	static function gltf(nodes:String, material:String):String
+	{
+		var output = new BytesOutput();
+		for (value in [0.0, 0, 0, 1, 0, 0, 0, 1, 0]) output.writeFloat(value);
+		for (_ in 0...3) for (value in [1.0, 0, 0]) output.writeFloat(value);
+		for (_ in 0...3) for (value in [1.0, 0, 0, 0]) output.writeFloat(value);
+		for (_ in 0...12) output.writeByte(0);
+		var bytes = output.getBytes();
+		var numNodes = nodes.split("},{").length;
+		return '{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[${[for (node in 0...numNodes) node].join(",")}]}],"nodes":[$nodes],'
+			+ '"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"WEIGHTS_0":2,"JOINTS_0":3}${material != null ? ',"material":0' : ''}}]}],'
+			+ '"skins":[{"joints":[1]}],"materials":[${material != null ? material : ''}],'
+			+ '"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},'
+			+ '{"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},{"bufferView":3,"componentType":5121,"count":3,"type":"VEC4"}],'
+			+ '"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36},'
+			+ '{"buffer":0,"byteOffset":72,"byteLength":48},{"buffer":0,"byteOffset":120,"byteLength":12}],'
+			+ '"buffers":[{"byteLength":${bytes.length},"uri":"data:application/octet-stream;base64,${Base64.encode(bytes)}"}]}';
+	}
+
 	static function positions(mesh:Mesh3D):String
 	{
 		return [for (vertex in 0...mesh.vertexData.numVertices) vector(mesh, vertex, Mesh3D.POSITION_OFFSET)].join(" ");
@@ -44,6 +81,12 @@ class ModelImportSmoke
 	{
 		var start = mesh.vertexData.getVertexOffset(vertex) + offset;
 		return [for (axis in 0...3) Math.round(mesh.vertexData.rawData[start + axis] * 1000.0) / 1000.0].join(",");
+	}
+
+	static function color(mesh:Mesh3D):String
+	{
+		var start = mesh.vertexData.getVertexOffset(0) + Mesh3D.COLOR_OFFSET;
+		return [for (channel in 0...3) Math.round(mesh.vertexData.rawData[start + channel] * 255.0)].join(",");
 	}
 
 	static function check(condition:Bool, label:String):Void

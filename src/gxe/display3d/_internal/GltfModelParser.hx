@@ -594,7 +594,8 @@ private class GltfParseContext
 
 	private function resolveBaseColorFactor(materialDef:Dynamic):GltfColorFactor
 	{
-		var result = new GltfColorFactor(colorRed, colorGreen, colorBlue, 1.0);
+		// Without the tint, which the vertices get on top of this
+		var result = new GltfColorFactor(1.0, 1.0, 1.0, 1.0);
 		if (materialDef == null) return result;
 
 		var pbr = field(materialDef, "pbrMetallicRoughness");
