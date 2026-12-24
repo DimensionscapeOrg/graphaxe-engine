@@ -22,18 +22,6 @@ class AdmissionBackoffSmoke {
 		}
 		rotation.close();
 		run();
-		// Run the surrounding deterministic policy regressions with the same native fixture.
-		@:privateAccess ResidencyCostSmoke.main();
-		@:privateAccess ResidencyModelCostSmoke.main();
-		@:privateAccess AssetResidencySmoke.main();
-		@:privateAccess AssetPreparationSmoke.main();
-		@:privateAccess AssetStagingSmoke.main();
-		@:privateAccess AssetRefreshSmoke.main();
-		@:privateAccess AssetMigrationSmoke.main();
-		@:privateAccess AssetRecoverySmoke.main();
-		@:privateAccess ProducerTreeResidencySmoke.main();
-		@:privateAccess AssetBudgetSmoke.main();
-		@:privateAccess AssetHeadroomSmoke.main();
 	}
 	public static function run():Void {
 		var opts=options(),context=new ResidencyPreparationFixture(),manager=new ResidencyCoordinator(opts);

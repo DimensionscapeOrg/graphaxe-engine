@@ -28,6 +28,11 @@ class AssetBudgetSmoke {
 		manager.close();for(source in sources){if(source.data.arrayFamily!=null)source.data.arrayFamily.dispose();source.dispose();}
 	}
 	static function main():Void {
+		TestClock.seconds=0;
+		try run()catch(error:Dynamic){TestClock.seconds=-1;throw error;}
+		TestClock.seconds=-1;
+	}
+	static function run():Void {
 		var accounting=new ResidencyCoordinator(options());
 		accounting.recordUpload(new TextureArrayPreparationStep(false,0,0,0,true),1.5,262144);
 		check(accounting.stats.lastAllocationMilliseconds==1.5 && accounting.stats.lastUploadMilliseconds==0,"Name-only work is allocation cost, not row throughput");
@@ -53,7 +58,7 @@ class AssetBudgetSmoke {
 		check(threw,"Invalid upload share is rejected");opts.uploadTimeFraction=1.1;threw=false;try opts.validate()catch(_:Dynamic)threw=true;check(threw,"Share cannot borrow beyond phase time");
 		// Slow uploads overrun the cooperative deadline deliberately. Rotation must still
 		// give unrelated warmed textures a discovery/admission opportunity, without publishing
-		// a partially uploaded producer generation. Sleep is in the test adapter only.
+		// a partially uploaded producer generation. The adapter is what takes the time.
 		opts=options();opts.maxPromotionBytesPerFrame=8192;
 		var manager=new ResidencyCoordinator(opts),context=new BudgetContext(),sources=[producer(128,"slow-a"),producer(128,"slow-b")];
 		manager.advance(0,true,4096,context,context);for(source in sources)manager.observeTexture(source);
@@ -140,7 +145,7 @@ private class BudgetContext implements ITextureArrayPreparationContext implement
 	public function cancelTextureArrayPreparation(family:TextureArrayFamily):Void {plans.remove(family);}
 	public function cancelTextureArrayLayerRefresh(data:TextureData):Void {refreshes.remove(data);}
 	public function prepareTextureArray(family:TextureArrayFamily,maxBytes:Int,?deadline:Float):TextureArrayPreparationStep {
-		#if sys if(delaySeconds>0)Sys.sleep(delaySeconds); #end
+		TestClock.pass(delaySeconds);
 		if(instantPreparation){if(onPrepareComplete!=null){var callback=onPrepareComplete;onPrepareComplete=null;callback();}return new TextureArrayPreparationStep(true,0,family.width*1.0*family.height*family.layerCount*4);}
 		var plan=plans.get(family),allocated:Float=0;
 		if(plan==null){plan=new TextureArrayPreparation(family);plans.set(family,plan);allocated=family.width*1.0*family.height*family.layerCount*4;}
@@ -149,7 +154,7 @@ private class BudgetContext implements ITextureArrayPreparationContext implement
 		return new TextureArrayPreparationStep(plan.complete,bytes,allocated);
 	}
 	public function refreshTextureArrayLayer(data:TextureData,maxBytes:Int):TextureArrayPreparationStep {
-		#if sys if(refreshDelaySeconds>0)Sys.sleep(refreshDelaySeconds); #end
+		TestClock.pass(refreshDelaySeconds);
 		var plan=refreshes.get(data);if(plan==null || !plan.matches()){plan=new TextureLayerPreparation(data,new gx.math.Rectangle(0,0,data.width,data.height));refreshes.set(data,plan);}
 		var region=plan.next(maxBytes),bytes=0;if(region!=null){bytes=Std.int(region.width*region.height*4);plan.acknowledge(region);}
 		if(plan.complete){refreshes.remove(data);if(onRefreshComplete!=null){var callback=onRefreshComplete;onRefreshComplete=null;callback();}}

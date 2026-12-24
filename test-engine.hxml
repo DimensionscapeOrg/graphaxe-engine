@@ -10,6 +10,8 @@
 -D nocffi
 -D lime-opengl
 -D UTEST_PRINT_TESTS
+# Tests of time budgets have a clock of their own
+--macro addMetadata('@:build(TestClock.build())', 'gx.utils.TimeTools')
 -main EngineTestMain
 -neko bin/test/engine-tests.n
 --cmd neko bin/test/engine-tests.n
