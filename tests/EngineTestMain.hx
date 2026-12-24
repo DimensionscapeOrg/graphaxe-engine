@@ -142,6 +142,7 @@ private class EngineTests extends Test
 @:access(TextureLoadingSmoke)
 @:access(TextureMemorySmoke)
 @:access(TexturePlacementSmoke)
+@:access(Transparency3DSmoke)
 @:access(UiShaderWarmupSmoke)
 private class EngineSmokeTests extends Test
 {
@@ -430,6 +431,12 @@ private class EngineSmokeTests extends Test
 	function testTexturePlacement():Void
 	{
 		TexturePlacementSmoke.main();
+		Assert.pass();
+	}
+
+	function testTransparency3D():Void
+	{
+		Transparency3DSmoke.main();
 		Assert.pass();
 	}
 

@@ -2,9 +2,13 @@ package gxe.display3d;
 
 import gxe.display3d.primitives.Plane;
 import gx.textures.Texture;
+import gxe.rendering._internal.SeeThrough;
 
 /**
  * Textured rectangular display node in 3D space.
+ *
+ * What is behind it shows through where its texture lets it. That is found out from the texture's pixels: one that only
+ * the graphics card has, a compressed one for example, is taken to be opaque.
  */
 class Image3D extends Plane
 {
@@ -12,6 +16,7 @@ class Image3D extends Plane
 	public var billboardMode(get, set):BillboardMode;
 
 	private var _billboardMode:BillboardMode = BillboardMode.NONE;
+	private var textureAlpha:SeeThroughTexture;
 
 	/**
 	 * Creates a textured rectangular image node in 3D space.
@@ -29,6 +34,18 @@ class Image3D extends Plane
 		receivesLight = false;
 		this.color = color;
 		this.texture = texture;
+	}
+
+	override private function __isSeeThrough(known:SeeThrough):Bool
+	{
+		return super.__isSeeThrough(known) || __isTextureSeeThrough(known);
+	}
+
+	private function __isTextureSeeThrough(known:SeeThrough):Bool
+	{
+		var shown = texture;
+		if (textureAlpha == null || textureAlpha.source != shown) textureAlpha = shown != null ? known.ofTexture(shown) : null;
+		return textureAlpha != null && textureAlpha.get();
 	}
 
 	private inline function get_billboardMode():BillboardMode

@@ -10,6 +10,7 @@ import gx.rendering.VertexDataAttribute;
 import gx.rendering.VertexDataFormat;
 import gx.textures.Texture;
 import gx.textures.TextureSmoothing;
+import gxe.rendering._internal.SeeThrough;
 
 /**
  * Explicit 3D geometry node backed by vertex data, index data, and a core material.
@@ -17,6 +18,10 @@ import gx.textures.TextureSmoothing;
  * Coordinate convention: graphaxe 3D is **Y-DOWN** - author vertex positions with
  * up = `-Y` (peaks have a smaller Y than valleys). Y-up geometry renders upside down.
  * See `gxe.utils.Camera3DUtil` for the full explanation and camera helpers.
+ *
+ * A mesh with `alpha` below 1, its own or that of what it is in, or with vertices of such an alpha, shows what is behind
+ * it. So does an `Image3D` whose texture has see-through pixels. The texture of any other mesh doesn't count: it often
+ * has empty parts that no triangle uses, and a solid mesh drawn as a see-through one would show its own back.
  */
 class Mesh3D extends DisplayObject3D
 {
@@ -64,6 +69,7 @@ class Mesh3D extends DisplayObject3D
 	private var _material:Material;
 	private var _receivesLight:Bool = true;
 	private var _lightCeiling:Float = 0.0;
+	private var vertexAlpha:SeeThroughVertices;
 
 	/**
 	 * Creates a mutable mesh node.
@@ -165,6 +171,14 @@ class Mesh3D extends DisplayObject3D
 		clearedMaterial.copyFrom(_material);
 		material = clearedMaterial;
 		return clearedMaterial;
+	}
+
+	/** Whether what is behind the mesh shows through it, apart from what `alpha` does. */
+	@:allow(gxe.rendering.Basic3DRenderer)
+	private function __isSeeThrough(known:SeeThrough):Bool
+	{
+		if (vertexAlpha == null) vertexAlpha = known.ofVertices(vertexData);
+		return vertexAlpha.get();
 	}
 
 	private inline function get_numIndices():Int

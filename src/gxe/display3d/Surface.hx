@@ -4,6 +4,7 @@ import gx.display.DisplayObject;
 import gx.math.Matrix;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures.RenderTexture;
+import gxe.rendering._internal.SeeThrough;
 
 /**
  * 3D plane that captures a Graphaxe `DisplayObject` subtree into a shared `RenderTexture`.
@@ -15,7 +16,7 @@ class Surface extends Image3D
 {
 	/** Whether the capture target should be cleared before each redraw. */
 	public var clear:Bool = true;
-	/** Clear alpha used when `clear` is enabled. */
+	/** Clear alpha used when `clear` is enabled. Below 1, what is behind the surface shows where the source leaves it. */
 	public var clearAlpha:Float = 0.0;
 	/** Clear color used when `clear` is enabled. */
 	public var clearColor:Int = 0x000000;
@@ -107,6 +108,12 @@ class Surface extends Image3D
 
 		surfaceTexture = nextTexture;
 		texture = surfaceTexture;
+	}
+
+	/** As much as what its source is drawn on. */
+	override private function __isTextureSeeThrough(known:SeeThrough):Bool
+	{
+		return !clear || clearAlpha < 1.0;
 	}
 
 	private function disposeTexture():Void

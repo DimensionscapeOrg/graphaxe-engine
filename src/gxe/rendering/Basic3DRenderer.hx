@@ -24,6 +24,7 @@ import gxe.display3d.View3D;
 import gxe.display3d.light.DirectionalLight;
 import gxe.display3d.light.PointLight;
 import gxe.display3d.light.SpotLight;
+import gxe.rendering._internal.SeeThrough;
 import lime.graphics.opengl.GL;
 import lime.graphics.opengl.GLBuffer;
 import lime.graphics.opengl.GLProgram;
@@ -87,6 +88,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 	private var uploadIndices:UInt16Array = new UInt16Array(0);
 	private var opaqueItems:Array<View3DRenderItem> = [];
 	private var transparentItems:Array<View3DRenderItem> = [];
+	private var seeThrough:SeeThrough = new SeeThrough();
 	private var directionalLights:Array<DirectionalLightRenderState> = [];
 	private var pointLights:Array<PointLightRenderState> = [];
 	private var spotLights:Array<SpotLightRenderState> = [];
@@ -264,6 +266,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		uploadVertices=new Float32Array(0);uploadIndices=new UInt16Array(0);instanceData=new Float32Array(0);
 		opaqueItems.resize(0);transparentItems.resize(0);evidenceTextures.resize(0);
 		directionalLights.resize(0);pointLights.resize(0);spotLights.resize(0);activeStats=null;
+		seeThrough.clear();
 	}
 
 	private function adoptRuntime(runtime:gx.runtime.GraphaxeRuntime):Void {
@@ -414,6 +417,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 		geometryResidency.beginSubmission(gx.utils.TimeTools.nowSeconds());
 		gxe.assets._internal.ResidencyCoordinator.observeGeometry(context.runtime,this);
 
+		seeThrough.beginFrame();
 		opaqueItems.resize(0);
 		transparentItems.resize(0);
 		directionalLights.resize(0);
@@ -497,7 +501,7 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 			var image:Image3D = Std.downcast(node, Image3D);
 			var item = new View3DRenderItem(mesh, world, worldAlpha, image != null ? image.billboardMode : BillboardMode.NONE);
 			item.sortDepth = cameraView.transformZ(world.m03, world.m13, world.m23);
-			if (worldAlpha < 0.999) transparent.push(item); else opaque.push(item);
+			if (worldAlpha < 0.999 || mesh.__isSeeThrough(seeThrough)) transparent.push(item); else opaque.push(item);
 		}
 
 		var container:DisplayObjectContainer3D = Std.downcast(node, DisplayObjectContainer3D);
