@@ -15,6 +15,12 @@ import gxe.display3d._internal.GltfModelParser;
  *
  * The built-in loaders are intentionally conservative and focused on static
  * content, which keeps the scene graph predictable and easy to document.
+ *
+ * They keep a file's coordinates. glTF is Y-up, and so is an OBJ file as most
+ * tools write it, while the engine's 3D is Y-down (see `gxe.utils.Camera3DUtil`),
+ * so such a model stands on its head until it is turned: `model.rotationX = Math.PI`.
+ * That half turn also makes its front, which is +Z in glTF, face a camera at
+ * negative Z.
  */
 class Model3D extends DisplayObjectContainer3D
 {
@@ -136,6 +142,8 @@ class Model3D extends DisplayObjectContainer3D
 	 * fan-triangulated `f` records. Faces are split into separate `Mesh3D` children by
 	 * object/group/material signature.
 	 *
+	 * Coordinates stay as they are in the file, which is usually Y-up: see `Model3D` for turning the model upright.
+	 *
 	 * @param data Raw OBJ text payload.
 	 * @param texture Optional fallback texture applied to generated meshes.
 	 * @param color Vertex tint applied to generated geometry.
@@ -245,6 +253,8 @@ class Model3D extends DisplayObjectContainer3D
 	 * `pbrMetallicRoughness.baseColorFactor`, `baseColorTexture`, external or embedded buffers,
 	 * and external or embedded images.
 	 *
+	 * Coordinates stay as they are in the file, which is Y-up: see `Model3D` for turning the model upright.
+	 *
 	 * @param data Raw glTF JSON payload.
 	 * @param texture Optional fallback texture applied when the source does not resolve one.
 	 * @param color Vertex tint applied to generated geometry.
@@ -264,6 +274,8 @@ class Model3D extends DisplayObjectContainer3D
 	 *
 	 * This first pass supports static meshes, the primary JSON and BIN chunks, and embedded images
 	 * that can be decoded into core `Texture` instances.
+	 *
+	 * Coordinates stay as they are in the file, which is Y-up: see `Model3D` for turning the model upright.
 	 *
 	 * @param bytes Raw GLB byte payload.
 	 * @param texture Optional fallback texture applied when the source does not resolve one.
