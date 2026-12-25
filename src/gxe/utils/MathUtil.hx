@@ -60,7 +60,7 @@ class MathUtil
 			multiplier *= 10.0;
 		}
 
-		return Math.round(value * multiplier) / multiplier;
+		return Math.fround(value * multiplier) / multiplier;
 	}
 
 	/**
@@ -164,9 +164,7 @@ class MathUtil
 	 */
 	public static function normalizeAngle(value:Float):Float
 	{
-		while (value <= -Math.PI) value += Math.PI * 2.0;
-		while (value > Math.PI) value -= Math.PI * 2.0;
-		return value;
+		return value > -Math.PI && value <= Math.PI ? value : Math.PI - mod(Math.PI - value, Math.PI * 2.0);
 	}
 
 	/**
@@ -177,9 +175,7 @@ class MathUtil
 	 */
 	public static function wrapDegrees(value:Float):Float
 	{
-		while (value <= -180.0) value += 360.0;
-		while (value > 180.0) value -= 360.0;
-		return value;
+		return value > -180.0 && value <= 180.0 ? value : 180.0 - mod(180.0 - value, 360.0);
 	}
 
 	public static inline function shortestAngle(value:Float):Float
@@ -259,7 +255,8 @@ class MathUtil
 	{
 		if (b == 0.0) return 0.0;
 		var divisor = Math.abs(b);
-		return a - divisor * Math.floor(a / divisor);
+		var rest = a % divisor;
+		return rest < 0.0 ? rest + divisor : rest;
 	}
 
 	public static inline function smoothStep01(value:Float):Float

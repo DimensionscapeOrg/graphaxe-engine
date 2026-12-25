@@ -108,10 +108,12 @@ private class EngineTests extends Test
 @:access(BatchShaderWarmupSmoke)
 @:access(CameraFollowSmoke)
 @:access(CompressedResidencySmoke)
+@:access(EffectsSmoke)
 @:access(ExternalTextureBindingSmoke)
 @:access(GameSizeSmoke)
 @:access(GeometryResidencySmoke)
 @:access(InputEdgeSmoke)
+@:access(InputMapSmoke)
 @:access(InputSmoke)
 @:access(InputStickSmoke)
 @:access(InputTouchSmoke)
@@ -135,6 +137,7 @@ private class EngineTests extends Test
 @:access(ResidencyMixedContextSmoke)
 @:access(ResidencyModelCostSmoke)
 @:access(ShaderWarmupSmoke)
+@:access(Shapes3DSmoke)
 @:access(SourceLocalPacketSmoke)
 @:access(StateStackSmoke)
 @:access(StatsMetricsSmoke)
@@ -145,6 +148,7 @@ private class EngineTests extends Test
 @:access(TexturePlacementSmoke)
 @:access(Transparency3DSmoke)
 @:access(UiShaderWarmupSmoke)
+@:access(UtilitiesSmoke)
 private class EngineSmokeTests extends Test
 {
 	function testAdmissionBackoff():Void
@@ -231,6 +235,12 @@ private class EngineSmokeTests extends Test
 		Assert.pass();
 	}
 
+	function testEffects():Void
+	{
+		EffectsSmoke.main();
+		Assert.pass();
+	}
+
 	function testExternalTextureBinding():Void
 	{
 		ExternalTextureBindingSmoke.main();
@@ -258,6 +268,12 @@ private class EngineSmokeTests extends Test
 	function testInput():Void
 	{
 		InputSmoke.main();
+		Assert.pass();
+	}
+
+	function testInputMap():Void
+	{
+		InputMapSmoke.main();
 		Assert.pass();
 	}
 
@@ -393,6 +409,12 @@ private class EngineSmokeTests extends Test
 		Assert.pass();
 	}
 
+	function testShapes3D():Void
+	{
+		Shapes3DSmoke.main();
+		Assert.pass();
+	}
+
 	function testSourceLocalPacket():Void
 	{
 		SourceLocalPacketSmoke.main();
@@ -463,5 +485,11 @@ private class EngineSmokeTests extends Test
 			var name = "test" + file.substr(0, file.length - "Smoke.hx".length);
 			Assert.isTrue(fields.indexOf(name) >= 0, 'tests/$file has no $name in EngineTestMain');
 		}
+	}
+
+	function testUtilities():Void
+	{
+		UtilitiesSmoke.main();
+		Assert.pass();
 	}
 }
