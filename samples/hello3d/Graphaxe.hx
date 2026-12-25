@@ -14,8 +14,6 @@ class Graphaxe
 		.source("../../src")
 		.identity("graphaxe-engine-hello3d", "graphaxe-engine Hello3D")
 		.asset(AssetRule.copy("models/ship.glb"))
-		.asset(AssetRule.copy("models/ship.obj"))
-		.asset(AssetRule.copy("models/ship.mtl"))
 		.asset(AssetRule.copy("models/ship.png"))
 		.window(function(window)
 		{

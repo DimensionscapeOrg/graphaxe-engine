@@ -203,36 +203,7 @@ f 1 2 6 5
 				return;
 			}
 
-			loadShipObj(activeRuntime, texture);
-		}, function(_:Dynamic)
-		{
-			loadShipObj(activeRuntime, texture);
-		});
-	}
-
-	private function loadShipObj(activeRuntime:GraphaxeRuntime, ?resolvedTexture:Texture):Void
-	{
-		activeRuntime.assets.load(Assets.models.shipobj, function(objText:String)
-		{
-			activeRuntime.assets.load(Assets.models.shipmtl, function(mtlText:String)
-			{
-				if (resolvedTexture != null)
-				{
-					installShipModel(objText, mtlText, resolvedTexture);
-					return;
-				}
-
-				activeRuntime.assets.load(Assets.models.shippng, function(texture:Texture)
-				{
-					installShipModel(objText, mtlText, texture);
-				}, function(_:Dynamic)
-				{
-					installShipModel(objText, mtlText, null);
-				});
-			}, function(_:Dynamic)
-			{
-				installShipModel(objText, null, resolvedTexture);
-			});
+			installFallbackModel();
 		}, function(_:Dynamic)
 		{
 			installFallbackModel();
@@ -242,20 +213,6 @@ f 1 2 6 5
 	private function installFallbackModel():Void
 	{
 		installModel(Model3D.fromObjString(FALLBACK_CUBE_OBJ, Texture.fromColor(8, 8, 0xFFB347), 0xFFFFFF, "fallback-cube.obj"));
-	}
-
-	private function installShipModel(objText:String, ?mtlText:String, ?texture:Texture):Void
-	{
-		var fallbackTexture = Texture.fromColor(8, 8, 0xFFB347);
-		var loaded = Model3D.fromObjString(objText, texture != null ? texture : fallbackTexture, 0xFFFFFF, "models/ship.obj");
-		if (mtlText != null)
-		{
-			loaded.applyMtlString(mtlText, function(path:String):Texture
-			{
-				return matchesSampleTexturePath(path, "ship.png") ? texture : null;
-			});
-		}
-		installModel(loaded);
 	}
 
 	private function installModel(nextModel:Model3D):Void

@@ -6,8 +6,7 @@ It exercises the current engine stack in one scene:
 
 - `View3D` as a normal Graphaxe display object
 - `Model3D` built from the real `models/ship.glb` sample asset
-- OBJ fallback through the same Ship model set
-- simple `.mtl` application using `models/ship.mtl` and `models/ship.png`
+- a cube from an OBJ string, for when the model cannot be loaded
 - `Image3D` using `billboardMode`
 - `Surface` capturing a live 2D Graphaxe subtree into 3D
 - `DirectionalLight` plus stage ambient light
