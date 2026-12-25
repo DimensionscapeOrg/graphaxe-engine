@@ -9,7 +9,7 @@
   "contributors": ["Dimensionscape"],
   "releasenote": "Graphaxe Engine 1.0.0 release candidate 1: game states, input actions, cameras, composed game objects, 2D physics, particles, pathfinding, and a 3D display list with OBJ and glTF models.",
   "dependencies": {
-    "graphaxe": "1.0.0-rc.1",
+    "graphaxe": "",
     "emitter": "2.0.0"
   }
 }
