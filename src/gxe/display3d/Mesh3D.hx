@@ -129,6 +129,9 @@ class Mesh3D extends DisplayObject3D
 	/**
 	 * Installs a shader effect on the mesh, promoting the material to `ShaderMaterial` when needed.
 	 *
+	 * The engine's own 3D renderer doesn't draw custom effects: it draws the mesh with its texture and vertex colours, as
+	 * if there were none. The effect is there for a renderer of your own, given to `View3D.renderer`.
+	 *
 	 * @param effect Shader effect to assign to the mesh.
 	 * @return The `ShaderMaterial` now driving the mesh.
 	 * @throws gx.errors.NotSupportedError If the current material type cannot be promoted automatically.
