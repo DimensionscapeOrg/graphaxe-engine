@@ -180,7 +180,7 @@ class Mesh3D extends DisplayObject3D
 	@:allow(gxe.rendering.Basic3DRenderer)
 	private function __isSeeThrough(known:SeeThrough):Bool
 	{
-		if (vertexAlpha == null) vertexAlpha = known.ofVertices(vertexData);
+		if (vertexAlpha == null) vertexAlpha = known.ofVertices(vertexData, indexData);
 		return vertexAlpha.get();
 	}
 

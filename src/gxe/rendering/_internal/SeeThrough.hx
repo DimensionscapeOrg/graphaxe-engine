@@ -1,5 +1,6 @@
 package gxe.rendering._internal;
 
+import gx.rendering.IndexData;
 import gx.rendering.VertexData;
 import gx.rendering.VertexDataFormat;
 import gx.textures.Texture;
@@ -35,12 +36,12 @@ class SeeThrough
 		textures.clear();
 	}
 
-	public function ofVertices(source:VertexData):SeeThroughVertices
+	public function ofVertices(source:VertexData, triangles:IndexData):SeeThroughVertices
 	{
 		var answer = vertices.get(source);
-		if (answer == null)
+		if (answer == null || answer.triangles != triangles)
 		{
-			answer = new SeeThroughVertices(source);
+			answer = new SeeThroughVertices(source, triangles);
 			vertices.set(source, answer);
 		}
 		return answer;
@@ -58,39 +59,54 @@ class SeeThrough
 	}
 }
 
-/** Whether any vertex has less than full alpha. */
+/** Whether any vertex of a triangle has less than full alpha. */
 @:access(gx.rendering.VertexData)
+@:access(gx.rendering.IndexData)
 class SeeThroughVertices
 {
 	public var source(default, null):VertexData;
+	public var triangles(default, null):IndexData;
 
 	private var answer:Bool = false;
 	private var revision:Int = -1;
+	private var triangleRevision:Int = -1;
 
-	public function new(source:VertexData)
+	public function new(source:VertexData, triangles:IndexData)
 	{
 		this.source = source;
+		this.triangles = triangles;
 	}
 
 	public inline function get():Bool
 	{
-		return revision == source._revision ? answer : look();
+		return revision == source._revision && triangleRevision == triangles._revision ? answer : look();
 	}
 
 	private function look():Bool
 	{
 		revision = source._revision;
+		triangleRevision = triangles._revision;
 		answer = false;
 		var color = source.format.getAttribute(VertexDataFormat.ATTRIBUTE_COLOR);
 		if (color == null || color.size < 4) return false;
 		for (vertexID in 0...source.numVertices)
 		{
-			// As little as makes a mesh itself faded
-			if (source.rawData[source.getVertexOffset(vertexID) + color.offset + 3] >= 0.999) continue;
-			answer = true;
-			break;
+			if (!isFaded(vertexID, color.offset)) continue;
+			// It may be one that is only there for later. Most meshes have none, and don't get here
+			for (indexID in 0...triangles.numIndices)
+			{
+				var used = triangles.rawData[indexID];
+				if (used < source.numVertices && isFaded(used, color.offset)) return answer = true;
+			}
+			return false;
 		}
-		return answer;
+		return false;
+	}
+
+	/** By as much as makes a mesh itself a see-through one. */
+	private inline function isFaded(vertexID:Int, colorOffset:Int):Bool
+	{
+		return source.rawData[source.getVertexOffset(vertexID) + colorOffset + 3] < 0.999;
 	}
 }
 

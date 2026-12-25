@@ -109,6 +109,14 @@ class Transparency3DSmoke
 		cube.setVertexDataChanged();
 		expect(cube, false, "until it is opaque again");
 
+		// Room for more vertices, which are not there to see yet
+		var used = cube.vertexData.numVertices;
+		cube.vertexData.setNumVertices(used + 4);
+		expect(cube, false, "a mesh with translucent vertices that no triangle has");
+		cube.indexData.addTriangle(0, 1, used);
+		cube.setIndexDataChanged();
+		expect(cube, true, "until one does");
+
 		var model = Model3D.fromObjString("v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl wood\nf 1 2 3\nusemtl glass\nf 1 2 3");
 		model.applyMtlString("newmtl wood\nKd 1 1 1\nnewmtl glass\nKd 1 1 1\nd 0.3");
 		check(count(model) == "1 opaque, 1 see-through", "a model's glass, and not its wood: " + count(model));
