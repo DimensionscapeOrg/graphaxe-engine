@@ -115,6 +115,7 @@ private class EngineTests extends Test
 @:access(InputSmoke)
 @:access(InputStickSmoke)
 @:access(InputTouchSmoke)
+@:access(Lighting3DSmoke)
 @:access(ManagedRenderStateSmoke)
 @:access(MixedResidencySamplesSmoke)
 @:access(ModelImportSmoke)
@@ -269,6 +270,12 @@ private class EngineSmokeTests extends Test
 	function testInputTouch():Void
 	{
 		InputTouchSmoke.main();
+		Assert.pass();
+	}
+
+	function testLighting3D():Void
+	{
+		Lighting3DSmoke.main();
 		Assert.pass();
 	}
 

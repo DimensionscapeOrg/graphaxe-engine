@@ -741,13 +741,10 @@ class Basic3DRenderer implements IView3DRenderer implements IView3DRendererLifec
 				var localNormalY = raw[sourceOffset + normals.offset + 1];
 				var localNormalZ = raw[sourceOffset + normals.offset + 2];
 				var worldNormal = item.world.transformDirection(localNormalX, localNormalY, localNormalZ);
-				var litColor = lighting.apply(worldX, worldY, worldZ, worldNormal.x, worldNormal.y, worldNormal.z);
-				var litRed = mesh.lightCeiling > 0.0 ? Math.min(litColor.red, mesh.lightCeiling) : litColor.red;
-				var litGreen = mesh.lightCeiling > 0.0 ? Math.min(litColor.green, mesh.lightCeiling) : litColor.green;
-				var litBlue = mesh.lightCeiling > 0.0 ? Math.min(litColor.blue, mesh.lightCeiling) : litColor.blue;
-				red *= litRed;
-				green *= litGreen;
-				blue *= litBlue;
+				var litColor = lighting.apply(worldX, worldY, worldZ, worldNormal.x, worldNormal.y, worldNormal.z, mesh.lightCeiling);
+				red *= litColor.red;
+				green *= litColor.green;
+				blue *= litColor.blue;
 			}
 			uploadVertices[targetOffset + COLOR_OFFSET] = red * finalAlpha;
 			uploadVertices[targetOffset + COLOR_OFFSET + 1] = green * finalAlpha;
@@ -1417,22 +1414,26 @@ void main() {
 		u_depthParams.x * viewPosition.z - u_depthParams.y,
 		viewPosition.z
 	);
-		vec3 lighting = vec3(1.0, 1.0, 1.0);
+	// What a mesh is lit by here has to stay what LightingParameters.apply() comes to
+	vec3 lighting = vec3(1.0, 1.0, 1.0);
 	if (u_lightingEnabled > 0.5 && u_receivesLight > 0.5) {
-		vec3 worldNormal = normalize(vec3(
+		vec3 worldNormal = vec3(
 			dot(u_normalRow0, a_normal),
 			dot(u_normalRow1, a_normal),
 			dot(u_normalRow2, a_normal)
-		));
+		);
+		// A model without normals has none to divide by its length, and faces no light
+		float normalLength = length(worldNormal);
+		worldNormal = normalLength > 0.000001 ? worldNormal / normalLength : vec3(0.0, 0.0, 0.0);
 		lighting = u_ambientLight;
 		for (int lightIndex = 0; lightIndex < 4; ++lightIndex) {
 			if (lightIndex >= u_directionalLightCount) break;
 			float diffuse = max(dot(worldNormal, u_directionalLightDirections[lightIndex]), 0.0);
 			lighting += u_directionalLightColors[lightIndex] * diffuse;
 		}
-	}
-	if (u_lightCeiling > 0.0) {
-		lighting = min(lighting, vec3(u_lightCeiling));
+		if (u_lightCeiling > 0.0) {
+			lighting = min(lighting, vec3(u_lightCeiling));
+		}
 	}
 	float vertexAlpha = a_color.a * u_alpha;
 	v_texCoord = a_texCoord;
@@ -1619,7 +1620,11 @@ private class LightingParameters
 			|| (this.spotLights != null && this.spotLights.length > 0);
 	}
 
-	public function apply(worldX:Float, worldY:Float, worldZ:Float, normalX:Float, normalY:Float, normalZ:Float):LitColor
+	/**
+	 * What the colour of a vertex is multiplied by. It can be more than 1, unless a `ceiling` above 0 caps it. The shader of
+	 * the GPU path does the same for the lights that it knows.
+	 */
+	public function apply(worldX:Float, worldY:Float, worldZ:Float, normalX:Float, normalY:Float, normalZ:Float, ceiling:Float):LitColor
 	{
 		var red = ambientRed;
 		var green = ambientGreen;
@@ -1667,7 +1672,7 @@ private class LightingParameters
 			}
 		}
 
-		return new LitColor(clamp01(red), clamp01(green), clamp01(blue));
+		return new LitColor(cap(red, ceiling), cap(green, ceiling), cap(blue, ceiling));
 	}
 
 	private function accumulatePointLight(light:PointLightRenderState, worldX:Float, worldY:Float, worldZ:Float, normalX:Float, normalY:Float, normalZ:Float,
@@ -1743,9 +1748,9 @@ private class LightingParameters
 		return Math.pow(remaining, falloff);
 	}
 
-	private static inline function clamp01(value:Float):Float
+	private static inline function cap(value:Float, ceiling:Float):Float
 	{
-		return value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+		return ceiling > 0.0 && value > ceiling ? ceiling : value;
 	}
 }
 
