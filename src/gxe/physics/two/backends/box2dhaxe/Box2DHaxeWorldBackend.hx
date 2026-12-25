@@ -232,7 +232,10 @@ class Box2DHaxeWorldBackend implements IPhysicsWorld2DBackend
 	public function setBodyLinearVelocity(body:Body2D, x:Float, y:Float):Void
 	{
 		var nativeBody:B2Body = cast body.backendHandle;
-		if (nativeBody != null) nativeBody.setLinearVelocity(new B2Vec2(x, y));
+		if (nativeBody == null) return;
+		// A body that sleeps would keep the speed, and stay where it is
+		if ((x != 0.0 || y != 0.0) && body.type != BodyType2D.STATIC && !nativeBody.isAwake()) nativeBody.setAwake(true);
+		nativeBody.setLinearVelocity(new B2Vec2(x, y));
 	}
 
 	public function getBodyAngularVelocity(body:Body2D):Float
@@ -243,7 +246,9 @@ class Box2DHaxeWorldBackend implements IPhysicsWorld2DBackend
 	public function setBodyAngularVelocity(body:Body2D, value:Float):Void
 	{
 		var nativeBody:B2Body = cast body.backendHandle;
-		if (nativeBody != null) nativeBody.setAngularVelocity(value);
+		if (nativeBody == null) return;
+		if (value != 0.0 && body.type != BodyType2D.STATIC && !nativeBody.isAwake()) nativeBody.setAwake(true);
+		nativeBody.setAngularVelocity(value);
 	}
 
 	public function getBodyGravityScale(body:Body2D):Float
@@ -368,40 +373,40 @@ class Box2DHaxeWorldBackend implements IPhysicsWorld2DBackend
 	public function applyForce(body:Body2D, forceX:Float, forceY:Float, pointX:Float, pointY:Float, wake:Bool):Void
 	{
 		var nativeBody:B2Body = cast body.backendHandle;
-		if (nativeBody == null) return;
-		if (wake && !nativeBody.isAwake()) nativeBody.setAwake(true);
+		// Box2D wakes whatever is pushed
+		if (nativeBody == null || (!wake && !nativeBody.isAwake())) return;
 		nativeBody.applyForce(new B2Vec2(forceX, forceY), new B2Vec2(pointX, pointY));
 	}
 
 	public function applyForceToCenter(body:Body2D, forceX:Float, forceY:Float, wake:Bool):Void
 	{
 		var nativeBody:B2Body = cast body.backendHandle;
-		if (nativeBody == null) return;
-		if (wake && !nativeBody.isAwake()) nativeBody.setAwake(true);
+		// Box2D wakes whatever is pushed
+		if (nativeBody == null || (!wake && !nativeBody.isAwake())) return;
 		nativeBody.applyForce(new B2Vec2(forceX, forceY), nativeBody.getWorldCenter());
 	}
 
 	public function applyImpulse(body:Body2D, impulseX:Float, impulseY:Float, pointX:Float, pointY:Float, wake:Bool):Void
 	{
 		var nativeBody:B2Body = cast body.backendHandle;
-		if (nativeBody == null) return;
-		if (wake && !nativeBody.isAwake()) nativeBody.setAwake(true);
+		// Box2D wakes whatever is pushed
+		if (nativeBody == null || (!wake && !nativeBody.isAwake())) return;
 		nativeBody.applyImpulse(new B2Vec2(impulseX, impulseY), new B2Vec2(pointX, pointY));
 	}
 
 	public function applyImpulseToCenter(body:Body2D, impulseX:Float, impulseY:Float, wake:Bool):Void
 	{
 		var nativeBody:B2Body = cast body.backendHandle;
-		if (nativeBody == null) return;
-		if (wake && !nativeBody.isAwake()) nativeBody.setAwake(true);
+		// Box2D wakes whatever is pushed
+		if (nativeBody == null || (!wake && !nativeBody.isAwake())) return;
 		nativeBody.applyImpulse(new B2Vec2(impulseX, impulseY), nativeBody.getWorldCenter());
 	}
 
 	public function applyTorque(body:Body2D, value:Float, wake:Bool):Void
 	{
 		var nativeBody:B2Body = cast body.backendHandle;
-		if (nativeBody == null) return;
-		if (wake && !nativeBody.isAwake()) nativeBody.setAwake(true);
+		// Box2D wakes whatever is pushed
+		if (nativeBody == null || (!wake && !nativeBody.isAwake())) return;
 		nativeBody.applyTorque(value);
 	}
 

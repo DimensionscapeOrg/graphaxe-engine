@@ -140,6 +140,7 @@ class PhysicsSmoke
 			materialIsShared(kind);
 			queriesFindEveryShape(kind);
 			whatBeginsEnds(kind);
+			whatMovesABodyWakesIt(kind);
 			speedHasTheDocumentedLimit(kind);
 		}
 		touchingShapes();
@@ -368,6 +369,59 @@ class PhysicsSmoke
 		for (index in 0...masks.length) addCircle(world, index * 10.0 + 1.0, 0.0);
 		world.step(STEP);
 		check(kind, begins == 1, "only the shape whose mask has the others' category is touched: " + begins);
+		world.destroy();
+	}
+
+	/** A body that has rested for a while sleeps, and has to jump like any other. **/
+	static function whatMovesABodyWakesIt(kind:PhysicsBackendKind2D):Void
+	{
+		var world = createWorld(kind, 10.0);
+		world.createBody(BodyType2D.STATIC).setPosition(0.0, 1.0).addBox(100.0, 1.0);
+		var crate = world.createBody();
+		crate.addBox(1.0, 1.0);
+		function rest():Void
+		{
+			crate.setPosition(0.0, 0.0);
+			crate.angle = 0.0;
+			crate.setLinearVelocity(0.0, 0.0);
+			crate.angularVelocity = 0.0;
+			for (_ in 0...120) world.step(STEP);
+			check(kind, !crate.awake, "the crate sleeps");
+		}
+
+		var ways:Map<String, Bool->Void> = [
+			"applyForce" => wake -> crate.applyForce(0.0, -6000.0, wake),
+			"applyForceToCenter" => wake -> crate.applyForceToCenter(0.0, -6000.0, wake),
+			"applyImpulse" => wake -> crate.applyImpulse(0.0, -100.0, wake),
+			"applyImpulseToCenter" => wake -> crate.applyImpulseToCenter(0.0, -100.0, wake),
+			"applyTorque" => wake -> crate.applyTorque(6000.0, wake)
+		];
+		for (name => push in ways)
+		{
+			rest();
+			push(false);
+			world.step(STEP);
+			check(kind, !crate.awake && Math.abs(crate.y) < 0.1 && Math.abs(crate.angle) < 0.01, name + " leaves it asleep when told to");
+			push(true);
+			for (_ in 0...5) world.step(STEP);
+			check(kind, crate.awake && (crate.y < -0.1 || Math.abs(crate.angle) > 0.1), name + " moves it: " + crate.y + ", " + crate.angle);
+		}
+
+		rest();
+		crate.setLinearVelocity(0.0, 0.0);
+		crate.angularVelocity = 0.0;
+		check(kind, !crate.awake, "no speed wakes nobody");
+		crate.setLinearVelocity(0.0, -6.0);
+		for (_ in 0...10) world.step(STEP);
+		check(kind, crate.y < -0.5, "it jumps from where it has rested: " + crate.y);
+		rest();
+		crate.velocityX = 6.0;
+		for (_ in 0...10) world.step(STEP);
+		check(kind, crate.x > 0.3, "it slides: " + crate.x);
+		rest();
+		crate.angularVelocity = 6.0;
+		for (_ in 0...10) world.step(STEP);
+		check(kind, crate.awake && Math.abs(crate.angle) > 0.05, "it turns: " + crate.angle);
 		world.destroy();
 	}
 

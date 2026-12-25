@@ -69,6 +69,7 @@ class Body2D
 		return out.setTo(x, y);
 	}
 
+	/** Sets the speed of the body, which wakes it unless it is none. **/
 	public function setLinearVelocity(x:Float, y:Float):Body2D
 	{
 		_velocityX = x;
@@ -129,30 +130,40 @@ class Body2D
 		}
 	}
 
+	/**
+	 * Pushes the body for the length of the next step.
+	 *
+	 * @param pointX Where in the world it is pushed, by default at its position.
+	 * @param wake Whether a body that sleeps wakes up. If not, it isn't pushed.
+	 */
 	public function applyForce(forceX:Float, forceY:Float, ?pointX:Float, ?pointY:Float, wake:Bool = true):Body2D
 	{
 		if (world != null && backendHandle != null) world.backend.applyForce(this, forceX, forceY, pointX != null ? pointX : x, pointY != null ? pointY : y, wake);
 		return this;
 	}
 
+	/** Pushes the body at its centre of mass, which doesn't turn it. See `applyForce()`. **/
 	public function applyForceToCenter(forceX:Float, forceY:Float, wake:Bool = true):Body2D
 	{
 		if (world != null && backendHandle != null) world.backend.applyForceToCenter(this, forceX, forceY, wake);
 		return this;
 	}
 
+	/** Changes the speed of the body at once, by the impulse over its mass, and how fast it turns. See `applyForce()`. **/
 	public function applyImpulse(impulseX:Float, impulseY:Float, ?pointX:Float, ?pointY:Float, wake:Bool = true):Body2D
 	{
 		if (world != null && backendHandle != null) world.backend.applyImpulse(this, impulseX, impulseY, pointX != null ? pointX : x, pointY != null ? pointY : y, wake);
 		return this;
 	}
 
+	/** Changes the speed of the body at once, by the impulse over its mass. See `applyForce()`. **/
 	public function applyImpulseToCenter(impulseX:Float, impulseY:Float, wake:Bool = true):Body2D
 	{
 		if (world != null && backendHandle != null) world.backend.applyImpulseToCenter(this, impulseX, impulseY, wake);
 		return this;
 	}
 
+	/** Turns the body for the length of the next step. See `applyForce()`. **/
 	public function applyTorque(value:Float, wake:Bool = true):Body2D
 	{
 		if (world != null && backendHandle != null) world.backend.applyTorque(this, value, wake);
