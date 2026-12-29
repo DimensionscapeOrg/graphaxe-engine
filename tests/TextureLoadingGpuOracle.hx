@@ -10,7 +10,8 @@ import gx.textures.TextureStreamOptions;
 import gxe.assets.AssetResidency;
 
 /** Real native file loading through inherited engine policy. Correctness only;
- * yields to CPU workers and performs readbacks, not a frame-time benchmark.
+ * yields to CPU workers and performs readbacks, not a frame-time benchmark. It writes
+ * its pictures itself, unless GX_TEXTURE_BENCHMARK_MANIFEST names some.
  */
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx.textures.TextureUploadQueue)
@@ -23,7 +24,7 @@ class TextureLoadingGpuOracle
 		var checks = 0, errors:Array<String> = [], savedEnabled = assets.enabled;
 		function check(ok:Bool, label:String):Void { checks++; if (!ok) throw label; }
 		var streams:Array<TextureStream> = [], eager:Array<Texture> = [], root = new Sprite();
-		var images:Array<Image> = [], sources:Array<Texture> = [];
+		var images:Array<Image> = [], sources:Array<Texture> = [], written:Array<String> = [];
 		var target = runtime.createRenderTexture(192, 64, true, false, 1);
 		var queue = runtime.textureUploads, started = gx.utils.TimeTools.nowSeconds(), maxUpload = 0, maxStarts = 0;
 		var blocker:gx.textures.TextureDecoderBudget.TextureDecoderReservation = null;
@@ -69,12 +70,21 @@ class TextureLoadingGpuOracle
 		{
 			check(assets.enabled && runtime.textureStreamDefaults != null && runtime.textureStreamDefaults.pngRowUploads, "Engine installs native stream defaults");
 			check(queue.entries.length == 0, "Isolated fixture starts without another loading owner");
-			var manifest:Dynamic = haxe.Json.parse(sys.io.File.getContent(Sys.getEnv("GX_TEXTURE_BENCHMARK_MANIFEST")));
-			var paths:Array<String> = [];
-			for (dataset in (cast manifest.datasets:Array<Dynamic>))
-				if (dataset.id == "equipment102") { paths.push(dataset.items[0].source); paths.push(dataset.items[1].source); }
-				else if (dataset.id == "background1024") paths.push(dataset.items[0].source);
-			check(paths.length == 3, "Three real source PNGs including a large background");
+			var paths:Array<String> = [], named = Sys.getEnv("GX_TEXTURE_BENCHMARK_MANIFEST");
+			if (named != null && named != "")
+			{
+				var manifest:Dynamic = haxe.Json.parse(sys.io.File.getContent(named));
+				for (dataset in (cast manifest.datasets:Array<Dynamic>))
+					if (dataset.id == "equipment102") { paths.push(dataset.items[0].source); paths.push(dataset.items[1].source); }
+					else if (dataset.id == "background1024") paths.push(dataset.items[0].source);
+			}
+			else for (size in [102, 96, 1024])
+			{
+				var path = haxe.io.Path.join([Sys.getCwd(), ".tmp-loading-" + size + "-" + Date.now().getTime() + ".png"]);
+				written.push(path); paths.push(path);
+				sys.io.File.saveBytes(path, support.PngFixture.encode(size, size, size == 96 ? 3 : 4));
+			}
+			check(paths.length == 3, "Three source PNGs including a large background");
 			var first = new TextureStream(runtime.assets, null, runtime), second = new TextureStream(runtime.assets, null, runtime);
 			streams = [first, second];
 			blocker = queue.decoderBudget.tryReserve(queue.maxDecoderBytes);
@@ -97,7 +107,11 @@ class TextureLoadingGpuOracle
 			check(first.getEntry("item0").texture == sources[0] && second.getEntry("item2").texture == sources[2], "Recovery retains source identity across streams"); compare();
 			var explicit = new TextureStream(runtime.assets, new TextureStreamOptions(), runtime); streams.push(explicit);
 			var count = queue.entries.length; explicit.addPath("inline", paths[0]); explicit.request("inline");
-			check(!explicit.options.pngRowUploads && explicit.residentCount == 1 && queue.entries.length == count, "Explicit stream options preserve eager loading");
+			check(!explicit.options.pngRowUploads && queue.entries.length == count, "Explicit stream options keep out of the engine's queue");
+			// Lime reads the whole picture on a thread and gives it back as it updates
+			var app = lime.app.Application.current, deadline = gx.utils.TimeTools.nowSeconds() + 10;
+			while (explicit.residentCount == 0 && gx.utils.TimeTools.nowSeconds() < deadline) { app.onUpdate.dispatch(16); Sys.sleep(.001); }
+			check(explicit.residentCount == 1 && explicit.getEntry("inline").lastError == null, "Explicit stream options load the whole picture");
 			var cancel = new TextureStream(runtime.assets, null, runtime); cancel.addPath("cancel", paths[2]); cancel.request("cancel");
 			advance(); cancel.dispose(); advance();
 			assets.enabled = false;
@@ -112,6 +126,7 @@ class TextureLoadingGpuOracle
 		var cleanupDeadline = gx.utils.TimeTools.nowSeconds() + 5;
 		while (queue.decoderAllocatedBytes > 0 && gx.utils.TimeTools.nowSeconds() < cleanupDeadline) { queue.advance(); Sys.sleep(.001); }
 		if (queue.pendingBytes != 0 || queue.residentBytes != 0 || queue.decoderAllocatedBytes != 0) errors.push("Runtime queue did not drain after stream disposal");
+		for (path in written) if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path);
 		assets.enabled = savedEnabled; runtime.invalidateRenderStateCache();
 		return {success:errors.length == 0, assertions:checks, errors:errors, maxUploadBytes:maxUpload,
 			maxDecoderStarts:maxStarts, peakDecoderBytes:queue.peakDecoderBytes, milliseconds:(gx.utils.TimeTools.nowSeconds() - started) * 1000};

@@ -29,6 +29,8 @@ class StreamedTextureResidencyGpuOracle {
 	public static function run(runtime:GraphaxeRuntime):Dynamic {
 		var cases:Array<Dynamic>=[],errors:Array<String>=[],checks=0;
 		for(kind in ["png-rgba","png-rgb","rgba-straight","rgba-pma","bc7-linear","bc7-srgb"]) {
+			// Where a PNG can't be read by rows, it's loaded whole and nothing here is so
+			if(StringTools.startsWith(kind,"png") && !gx.textures.PngRowDecoder.supported)continue;
 			var result=runCase(runtime,kind);cases.push(result);checks+=result.assertions;
 			for(error in (cast result.errors:Array<String>))errors.push(error);
 		}
@@ -62,11 +64,13 @@ class StreamedTextureResidencyGpuOracle {
 		var peakInitialDecoderBytes=0,maxDecoderStarts=0;
 		var blocker:gx.textures.TextureDecoderBudget.TextureDecoderReservation=null;
 		var stream=new TextureStream(runtime.assets,streamOptions,runtime),sources:Array<Texture>=[],paths:Array<String>=[];
-		var target=runtime.createRenderTexture(128,height,true,false,1),reference:gx.display.BitmapData=null;
+		var target=runtime.createRenderTexture(128,height,true,false,1),reference:gx.display.BitmapData=null,expected:haxe.io.Bytes=null;
 		function draw():Int return painter.renderToTarget(root,gl,target.renderTarget,128,height,new Matrix(),1,0x193547,1,true).drawCalls;
 		function compare():Void {
-			var actual=gl.captureRenderTarget(target.renderTarget);
-			for(y in 0...height)for(x in 0...128)check(actual.getPixel32(x,y)==reference.getPixel32(x,y),"streamed/reloaded pixel parity");
+			var actual=gl.captureRenderTarget(target.renderTarget),all=new gx.math.Rectangle(0,0,128,height);
+			// After every step, so all at once
+			if(expected==null)expected=reference.getPixels(all);
+			check(actual.getPixels(all).compare(expected)==0,"streamed/reloaded pixel parity");
 			actual.dispose();
 		}
 		function step():Void {

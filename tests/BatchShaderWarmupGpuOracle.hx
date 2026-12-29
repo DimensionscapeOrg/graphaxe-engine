@@ -25,7 +25,7 @@ class BatchShaderWarmupGpuOracle {
 		var owner=gxe.assets._internal.ResidencyCoordinator.runtimes.get(runtime);
 		var textureObserver=runtime.painter.textureUsageObserver,workObserver=runtime.workObserver;
 		var generation=host.getTextureGeneration(),compilations=host.shaderProgramCompilations;
-		var gl=new gx._internal.lime.rendering.GLRenderContext(lime.app.Application.current.window);
+		var app=lime.app.Application.current,gl=new gx._internal.lime.rendering.GLRenderContext(app!=null ? app.window : null);
 		var fixture:GraphaxeRuntime=null;
 		function close():Void {
 			if(fixture!=null)fixture.dispose();gl.dispose();

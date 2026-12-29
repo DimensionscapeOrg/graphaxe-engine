@@ -1,0 +1,29 @@
+# The engine's checks that need a graphics card, compiled to JavaScript and run in headless Chrome (Node 22+). For the
+# PC's own driver: tests/native/graphics/project.xml.
+-cp src
+-cp tests
+-lib graphaxe
+-lib lime
+-lib emitter
+-lib utest
+-D graphaxe_generated_project_runtime
+-D html5
+# What Lime's tools define for a web build
+-D tools
+-D web
+-D lime-webgl
+-D lime-canvas
+-D lime-dom
+-D lime-howlerjs
+--each
+
+-main GraphicsTestMain
+-js bin/test/graphics-tests.js
+--cmd node tests/run-browser.js bin/test/graphics-tests.js
+--next
+
+# The engine as the browser takes the graphics context away and gives it back. Needs a checkout of Graphaxe
+--macro GraphaxeTests.add()
+-main ContextRestoreWebGlMain
+-js bin/test/context-restore-tests.js
+--cmd node tests/run-browser.js bin/test/context-restore-tests.js

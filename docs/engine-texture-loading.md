@@ -83,6 +83,7 @@ measuring cold and warm loads on the devices you ship to.
 
 `TextureLoadingGpuOracle` covers inherited defaults, real files through
 the runtime manager, independent streams, busy decoder memory, recovery, cancellation,
-explicit stream opt-out, optimizer opt-out and pixel parity. `TextureLoadingSmoke`
+explicit stream opt-out, optimizer opt-out and pixel parity. It needs files and threads, so it
+runs in the C++ build of `tests/native/graphics` only. `TextureLoadingSmoke`
 covers default/explicit settings, preexisting services, later overrides and pool
 ownership. These are correctness checks, not loading/FPS speedup measurements.

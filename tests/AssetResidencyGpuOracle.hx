@@ -69,20 +69,8 @@ class AssetResidencyGpuOracle {
 		} catch (error:Dynamic) errors.push(Std.string(error));
 		manager.close(); root.dispose(); for (texture in textures) texture.dispose(); target.dispose(); runtime.invalidateRenderStateCache();
 		var tree=runTree(runtime);
-		var producers=ProducerResidencyGpuOracle.run(runtime);
-		var staged=ProducerResidencyGpuOracle.run(runtime,true);
-		var benefit=ResidencyBenefitGpuOracle.run(runtime);
-		var cost=ResidencyBenefitGpuOracle.runCost(runtime);
-		var refresh=AssetRefreshGpuOracle.run(runtime);
-		var migration=AssetMigrationGpuOracle.run(runtime);
-		var producerTrees=ProducerTreeGpuOracle.run(runtime);
-		var sourcePackets=SourceLocalPacketGpuOracle.run(runtime);
-		var producerAdmission=ProducerTreeGpuOracle.run(runtime,true);
-		var sourceSampling=SourceSamplingGpuOracle.run(runtime);
-		var capabilityCost=CapabilityCostGpuOracle.run(runtime);
-		var memory=TextureMemoryGpuOracle.run(runtime);
-		return {success:errors.length==0 && tree.success && producers.success && staged.success && benefit.success && cost.success && refresh.success && migration.success && producerTrees.success && sourcePackets.success && producerAdmission.success && sourceSampling.success && capabilityCost.success && memory.success,assertions:checks+tree.assertions+producers.assertions+staged.assertions+benefit.assertions+cost.assertions+refresh.assertions+migration.assertions+producerTrees.assertions+sourcePackets.assertions+producerAdmission.assertions+sourceSampling.assertions+capabilityCost.assertions+memory.assertions,
-			errors:errors.concat(tree.errors).concat(producers.errors).concat(staged.errors).concat(benefit.errors).concat(cost.errors).concat(refresh.errors).concat(migration.errors).concat(producerTrees.errors).concat(sourcePackets.errors).concat(producerAdmission.errors).concat(sourceSampling.errors).concat(capabilityCost.errors).concat(memory.errors),beforeDraws:before,afterDraws:after,promotionBytes:bytes,tree:tree,producers:producers,staged:staged,benefit:benefit,cost:cost,refresh:refresh,migration:migration,producerTrees:producerTrees,sourcePackets:sourcePackets,producerAdmission:producerAdmission,sourceSampling:sourceSampling,capabilityCost:capabilityCost,memory:memory};
+		return {success:errors.length==0 && tree.success,assertions:checks+tree.assertions,errors:errors.concat(tree.errors),
+			beforeDraws:before,afterDraws:after,promotionBytes:bytes,tree:tree};
 	}
 	static function runTree(runtime:GraphaxeRuntime):Dynamic {
 		var checks=0,errors:Array<String>=[];

@@ -91,9 +91,15 @@ class AssetMigrationGpuOracle {
 					if(step<9)check(manager.stats.families==64 && sources[0].data.placement!=null && sources[0].data.placement.valid,"Original cohorts remain published until final acknowledgement");
 				}
 			}
+			// The page's draws may want a shader that hasn't been made. It's made between frames, and the pages stay as they were until it is.
+			else for(pass in 1...8) {
+				if(manager.stats.migrations>0)break;
+				check(manager.stats.treePages==64 && draw()==before,"Original pages are drawn until the replacement's shader is ready");
+				manager.advance(1.2+pass*.01,array,4096,preparer,cast context,cast context);
+			}
 			after=draw();newBytes=manager.stats.residentBytes;
 			check(manager.stats.migrations==1 && manager.stats.promoted==128 && (array ? manager.stats.families==1 : manager.stats.treePages==1),"Whole managed cohorts replaced without duplicate promotion counts");
-			check(before==2 && after==1,"Cross-cohort submissions decrease: "+before+" to "+after);
+			check(before==Math.ceil(64/context.getMaxBatchTextureSlots()) && before>1 && after==1,"Cross-cohort submissions decrease: "+before+" to "+after);
 			var actual=context.captureRenderTarget(target.renderTarget);
 			for(y in 0...64)for(x in 0...128)check(reference.getPixel32(x,y)==actual.getPixel32(x,y),"Cross-cohort pixel");actual.dispose();
 			manager.close();draw();actual=context.captureRenderTarget(target.renderTarget);

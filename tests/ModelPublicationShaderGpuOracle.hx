@@ -51,7 +51,9 @@ class ModelPublicationShaderGpuOracle {
 				}
 				var cpu=new Image3D(sources[0],18,18);cpu.billboardMode=gxe.display3d.BillboardMode.FULL;cpu.x=40;cpu.y=15;cpu.z=100;view.add3DChild(cpu);
 				var material=new Material();material.texture=sources[0];var unique=new Mesh3D(solo.vertexData,solo.indexData,material);
-				unique.x=-40;unique.y=20;unique.z=110;view.add3DChild(unique);root.addChild(new gx.display.Quad(5,5,0x55BB88));
+				unique.x=-40;unique.y=20;unique.z=110;view.add3DChild(unique);
+				// In a draw of its own: along with the icons it would be a reason to choose a page over an array
+				var plain=new gx.display.Quad(5,5,0x55BB88);plain.blendMode=gx.display.BlendMode.NONE;root.addChild(plain);
 				advance(0,kind!="tree");
 				if(kind=="migration") {
 					options.requireBatchBenefitEvidence=false;options.shaderWarmupEnabled=false;

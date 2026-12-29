@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The engine's checks that need a graphics card as a program with real OpenGL and a window nobody sees. From the repository's root:
+     haxelib run lime test tests/native/graphics hl        (quick to build)
+     haxelib run lime test tests/native/graphics windows   (as games are built, and the only one that has them all)
+     With TESTS=Residency in the environment only tests with that in their names are run. -Dcheckout=C:/another/graphaxe
+     tests with the source of that one. -->
+<project>
+	<meta title="Graphaxe Engine graphics tests" package="graphaxe.engine.tests.graphics" version="1.0.0" company="Graphaxe" />
+	<app main="GraphicsTestMain" path="../../../bin/native-graphics" file="graphics-tests" />
+	<window width="320" height="200" hidden="true" vsync="false" fps="0" depth-buffer="true" stencil-buffer="true" allow-high-dpi="false" />
+	<source path="../../../src" />
+	<source path="../.." />
+	<haxelib name="graphaxe" unless="checkout" />
+	<haxelib name="graphaxe" path="${checkout}" if="checkout" />
+	<haxelib name="lime" />
+	<haxelib name="emitter" />
+	<haxelib name="utest" />
+	<define name="HXCPP_COMPILE_THREADS" value="4" />
+</project>

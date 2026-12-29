@@ -166,6 +166,6 @@ private class GeometryCountedRenderer extends Basic3DRenderer {
 		try renderScene(view,context)catch(error:Dynamic){activeStats=null;throw error;}activeStats=null;
 		attributesReleased=true;
 		for(location in [gpuShader.gpuPositionLocation,gpuShader.gpuTexCoordLocation,gpuShader.gpuColorLocation,gpuShader.gpuNormalLocation])
-			if(location>=0 && GL.getVertexAttribi(location,GL.VERTEX_ATTRIB_ARRAY_ENABLED)!=0)attributesReleased=false;
+			if(location>=0 && #if js GL.getVertexAttrib #else GL.getVertexAttribi #end (location,GL.VERTEX_ATTRIB_ARRAY_ENABLED)!=0)attributesReleased=false;
 	}
 }

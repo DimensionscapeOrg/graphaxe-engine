@@ -87,7 +87,7 @@ class SamplerProgramCapacityGpuOracle
 					var handle = arrayMode ? gl.multiArraySamplerPrograms.get(capacity) : gl.multiSamplerPrograms.get(capacity);
 					check(handle != null, "Rendering uses the expected standard capacity cache");
 					if (handle != null) for (i in count...handle.samplerLocations.length)
-						check(GL.getUniformi(handle.program, handle.samplerLocations[i]) == 0, "Unused sampler uniforms alias valid unit zero");
+						check(#if js GL.getUniform #else GL.getUniformi #end (handle.program, handle.samplerLocations[i]) == 0, "Unused sampler uniforms alias valid unit zero");
 					if (expectSharedCapacity && count == 3 && handle != null)
 					{
 						// Simulate a caller changing a context-owned uniform through GL,
@@ -96,7 +96,7 @@ class SamplerProgramCapacityGpuOracle
 						GL.uniform1i(handle.samplerLocations[3], 7);
 						gl.invalidateRenderStateCache();
 						runtime.renderToTexture(target, root, new Matrix(), 1, true, 0x112233, 1);
-						check(GL.getUniformi(handle.program, handle.samplerLocations[3]) == 0,
+						check(#if js GL.getUniform #else GL.getUniformi #end (handle.program, handle.samplerLocations[3]) == 0,
 							"External state invalidation restores unused sampler aliases too");
 					}
 					var actual = gl.captureRenderTarget(target.renderTarget);

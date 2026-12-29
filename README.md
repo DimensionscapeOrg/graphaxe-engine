@@ -251,10 +251,18 @@ graphaxe test html5
 
 ```bash
 haxe test.hxml
+haxe test-graphics.hxml
 ```
 
-This runs every check that needs no graphics card, on Neko, and the mistakes that must stop a build. The `*GpuOracle` and
-`*Profile` programs in `tests` need one and are run by themselves. Box2D's native version is in `project/lib/box2d`, and
+The first runs every check that needs no graphics card, on Neko, and the mistakes that must stop a build. The second runs
+those that draw, the `*GpuOracle` classes, in headless Chrome (Node 22 or later). To run them with the PC's own driver, along
+with the few that need files or threads:
+
+```bash
+haxelib run lime test tests/native/graphics windows
+```
+
+The `*Profile` programs in `tests` measure instead of check, and are run by themselves. Box2D's native version is in `project/lib/box2d`, and
 `include.xml` compiles it.
 
 ## License
