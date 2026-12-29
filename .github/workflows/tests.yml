@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # The two are developed together, so the engine is tested with Graphaxe's main branch.
+      - name: Check out Graphaxe
+        uses: actions/checkout@v4
+        with:
+          repository: DimensionscapeOrg/graphaxe
+          path: bin/graphaxe
+
+      - name: Set up Haxe
+        uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: 4.3.7
+
+      # The graphics tests run in headless Chrome, driven by tests/run-browser.js (needs Node 22+).
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install test dependencies
+        shell: bash
+        run: |
+          haxelib --always install lime 8.4.0 --quiet
+          haxelib --always install emitter 2.0.0 --quiet
+          haxelib --always install utest 1.13.2 --quiet
+          haxelib dev graphaxe bin/graphaxe
+
+      - name: Run the tests that need no graphics card
+        run: haxe test.hxml
+
+      - name: Run the graphics tests
+        run: haxe test-graphics.hxml
