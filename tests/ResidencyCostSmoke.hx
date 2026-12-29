@@ -122,6 +122,53 @@ class ResidencyCostSmoke {
 		check(!model.hasBenefit(data[1]),"Same-frame pixel mutation cannot reuse a stale validity cache");
 		check(!model.benefitMask(data)[1],"Later batch queries never reuse pre-mutation window validation");
 		model.clear(); for(source in sources)source.dispose(); for(f in distinct)f.dispose();
+		sampledInDifferentWays();
 		trace('ResidencyCostSmoke: $checks checks passed');
+	}
+	/** A page or an array is sampled one way in a draw, so what is moved onto one and isn't sampled alike ends the draw at each change. */
+	static function sampledInDifferentWays():Void {
+		var sources=[for(i in 0...12)Texture.fromColor(8,8,i)],data=[for(source in sources)source.data];
+		var sharp=[for(i in 0...6)data[i*2]],model=new ResidencyCostModel(opts());
+		var card=function(samplings:Array<Int>,?regions:Array<Bool>)return new TextureBatchCapabilities(4,0,true,"sampling",false,samplings,regions);
+		var witness=function(capabilities:TextureBatchCapabilities) {
+			model.clear();
+			for(frame in 1...3){model.beginFrame(frame,frame*.1);check(model.observe("run",data,4,2,capabilities),"Pictures sampled in different ways share draws until the slots are taken");}
+		};
+		witness(card([for(i in 0...12)i%2]));
+		check(!model.evaluate(data,16384,16384,false).accepted,"One page for sharp and smooth pictures in turn would end the draw at every one");
+		check(model.evaluate(sharp,16384,16384,false).savedDraws==1,"A page for the sharp ones alone saves a draw");
+		check(model.replacementBatchShaders(sharp,false,8).length==0,"No standard shaders are asked for by evidence without them");
+		check(model.observe("run",data,4,2,card([for(i in 0...12)0])) && !model.hasBenefit(data[0]),"Another smoothing begins confirmation again");
+		witness(card([for(i in 0...12)i==5 ? TextureBatchCapabilities.SAMPLED_ANY_WAY : 0]));
+		check(model.evaluate(data,16384,16384,false).savedDraws==2,"What looks the same however it's sampled ends no draw");
+		witness(card([for(i in 0...12)0],[for(i in 0...12)i!=0]));
+		check(model.evaluate(data,16384,16384,false).savedDraws==2,"One that repeats stays by itself, and the others can still have a page");
+		check(model.evaluate([data[0],data[1]],16384,16384,false).savedDraws==0,"One that repeats is never counted as on a page");
+		model.clear();for(source in sources)source.dispose();
+		// The coordinator packs them apart, whatever their sizes, and one after the other
+		var options=opts(),context=new ResidencyPreparationFixture();options.promotionMode=Immediate;
+		var manager=new ResidencyCoordinator(options);
+		sources=[for(i in 0...24)Texture.fromColor(5+i%3,5+i%2,i)];
+		var seen=new TextureBatchCapabilities(4,0,true,"apart",false,[for(i in 0...24)i%2]);
+		for(frame in 0...12) {
+			manager.advance(frame*.1,false,4096,context,context,context);
+			for(source in sources)manager.observeTexture(source);
+			// 24 pictures are six draws of four, and the page of one kind leaves three slots for the 12 of the other
+			if(manager.stats.promoted<24)manager.textureCapacityReachedWithCapabilities(sources,4,manager.stats.promoted==0 ? 5 : 3,seen);
+		}
+		check(manager.stats.treePages==2 && manager.stats.promoted==24,"Sharp and smooth pictures have a page each: "+manager.stats.promoted+" on "+manager.stats.treePages);
+		for(i in 2...24)check(sources[i].data.placement.backing.data==sources[i%2].data.placement.backing.data,"Each page has one kind");
+		manager.close();for(source in sources)source.dispose();
+		// One that was in no crowded draw can go on the page of those that were
+		options=opts();options.promotionMode=Immediate;options.requireBatchBenefitEvidence=false;context=new ResidencyPreparationFixture();
+		manager=new ResidencyCoordinator(options);
+		sources=[for(i in 0...3)Texture.fromColor(i==0 ? 16 : 8,i==0 ? 16 : 8,i)];
+		for(frame in 0...8) {
+			manager.advance(frame*.1,false,4096,context,context,context);
+			for(source in sources)manager.observeTexture(source);
+			manager.textureCapacityReachedWithCapabilities([sources[1],sources[2]],1,1,new TextureBatchCapabilities(1,0,true,"some",false,[3,3]));
+		}
+		check(manager.stats.treePages==1 && manager.stats.promoted==3,"A picture that was in no crowded draw shares a page: "+manager.stats.promoted);
+		manager.close();for(source in sources)source.dispose();
 	}
 }

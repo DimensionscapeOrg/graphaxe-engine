@@ -210,7 +210,8 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 	private var candidates:Map<String, Array<ResidencyRecord>> = new Map();
 	private var candidateKeys:Array<String> = [];
 	private var arrayRejections:Map<String,AdmissionRejection> = new Map();
-	private var treeRejections:Array<AdmissionRejection> = [null,null];
+	private var treeRejections:Map<Int,AdmissionRejection> = new Map();
+	private var treeSamplingTurn:Int = 0;
 	private var admissionPolicy:AdmissionPolicy;
 	private var admissionRevision:Int=0;
 
@@ -365,6 +366,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			// Non-candidates still consume actual slots. Keep them as immutable window
 			// context, not discovery records or prospective replacement members. The cost
 			// model verifies exact incoming identities before reusing a contextual key.
+			if (record != null && capabilities != null) record.noteSampling(capabilities.samplingOf(index));
 			sources.push(data); key.add(":");
 			key.add(record != null ? Std.string(record.resourceId) : "context-"+index);
 		}
@@ -542,7 +544,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		resourceContext=context;resourceGeneration=generation;
 		if(!reset)return;
 		stats.contextResets++;
-		arrayRejections=new Map();treeRejections=[null,null];admissionPolicy=null;
+		arrayRejections=new Map();treeRejections=new Map();admissionPolicy=null;
 		shaderWarmup.clear();
 		if(observedBatchShaders!=null && observedBatchShaders.variantCount>0 && options.shaderWarmupEnabled)
 			shaderWarmup.observe(observedBatchShaders,TimeTools.nowSeconds(),frame,options.maxShaderWarmupTasks,true);
@@ -647,12 +649,12 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 				|| now<record.retryAfter || !hasBenefit(record.data)
 				|| record.data.width > maxTextureSize || record.data.height > maxTextureSize
 				|| record.usedFrames < options.minimumUsedFrames || now - record.firstSeen < options.minimumAgeSeconds) continue;
-			var key = keyFor(record.data), peers = candidates.get(key);
+			var key = record.poolKey(), peers = candidates.get(key);
 			if (peers == null) {
 				if (candidateKeys.length >= options.maxTrackedTextures) continue;
 				peers = []; candidates.set(key, peers); candidateKeys.push(key);
 			}
-			record.queued = true; peers.push(record); pendingCount++;
+			record.queued = true; record.queuedIn = key; peers.push(record); pendingCount++;
 		}
 	}
 	private function admitCandidates(now:Float,arraysSupported:Bool,maxTextureSize:Int,preparer:ITextureArrayPreparationContext,deadline:Float):Bool {
@@ -691,7 +693,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			while (index-- > 0) {
 				var record = peers[index];
 				if (!record.queued || record.preparing || now < record.retryAfter || record.group != null || record.treeGroup != null || record.aliasGroup != null || !unassigned(record.data) || !hasBenefit(record.data)
-					|| keyFor(record.data) != key || now - record.lastSeen >= options.idleSeconds) {
+					|| record.poolKey() != key || now - record.lastSeen >= options.idleSeconds) {
 					record.queued = false; peers.splice(index, 1); pendingCount--;
 				}
 			}
@@ -989,15 +991,21 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			for(i in 0...pool.length)if(mask[i])pool[kept++]=pool[i];
 			pool.resize(kept);
 		}
-		var lane=treePma ? 1 : 0,rejected=treeRejections[lane];
-		if (pool.length<2) {treeRejections[lane]=null;return false;}
+		// A page is sampled one way in a draw, so those sampled in different ways take turns for a page of their own.
+		// One that was in no crowded draw yet can go with either.
+		var samplings:Array<Int>=[];
+		for(record in pool)if(record.sampling!=ResidencyRecord.SAMPLING_UNKNOWN && !samplings.contains(record.sampling))samplings.push(record.sampling);
+		var sampling=samplings.length>1 ? samplings[treeSamplingTurn++%samplings.length] : samplings.length==1 ? samplings[0] : ResidencyRecord.SAMPLING_UNKNOWN;
+		if(samplings.length>1)pool=pool.filter(function(record)return record.sampling==sampling || record.sampling==ResidencyRecord.SAMPLING_UNKNOWN);
+		var lane=sampling*2+(treePma ? 1 : 0),rejected=treeRejections[lane];
+		if (pool.length<2) {treeRejections.remove(lane);return false;}
 		var resumeSize=32;
 		if(rejected!=null && admissionPolicy.evidenceRevision==costModel.revision && rejected.matches(pool,pool.length,time,admissionRevision,false)) {
 			stats.candidateBackoffSkips++;
 			if(rejected.treeComplete)return false;
 			resumeSize=rejected.nextTreeSize;
 		} else {
-			rejected=null;treeRejections[lane]=null;
+			rejected=null;treeRejections.remove(lane);
 		}
 		if(texturePreparer==null){
 			stats.preparationCapabilitySkips++;
@@ -1035,13 +1043,13 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			}
 			return false;
 		}
-		treeRejections[lane]=null;
+		treeRejections.remove(lane);
 		var group=new ResidencyTree(null,size*size*4,pma);group.members=selected;group.size=size;group.context=texturePreparer;
 		for(record in selected) {
 			record.width=record.data.width;record.height=record.data.height;record.revision=record.data.contentRevision;record.pixels=record.data.pixels;
 			record.originalFamily=record.data.arrayFamily;record.originalLayer=record.data.arrayFamilyLayer;
 			record.producerConsent=record.data.allowFamilyPlacement;
-			record.preparing=true;record.queued=false;candidates.get(keyFor(record.data)).remove(record);pendingCount--;
+			record.preparing=true;record.queued=false;candidates.get(record.queuedIn).remove(record);pendingCount--;
 		}
 		pendingTree=group;reserveBytes(group.bytes);stats.pendingTreePreparationBytes=group.bytes;workSerial++;return false;
 	}
@@ -1117,7 +1125,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		if(records.length==0 || (families.length==0 && aliases.length==0 && trees.length==0))return false;
 		migrationArrayLane=!migrationArrayLane;
 		var cohorts:Array<ResidencyCohort>=[], seen=new ObjectMap<Dynamic,Bool>(), count=0, scanned=0;
-		var first:ResidencyRecord=null,seedCursor=-1;
+		var first:ResidencyRecord=null,seedCursor=-1,sampling=ResidencyRecord.SAMPLING_UNKNOWN;
 		while(scanned++<Math.min(records.length,options.maxScanPerFrame) && TimeTools.nowSeconds()<deadline) {
 			if(migrationCursor>=records.length)migrationCursor=0;
 			var record=records[migrationCursor++];
@@ -1128,14 +1136,16 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 			var usable=group.members.length>0;
 			for(member in group.members)if(!migrationEligible(member) || time-member.placedAt<options.minimumMigrationAgeSeconds) { usable=false;break; }
 			if(!usable)continue;
-			var member=group.members[0];
+			var member=group.members[0],sampled=ResidencyRecord.samplingOfAll(group.members);
 			if(first!=null && (member.data.premultipliedAlpha!=first.data.premultipliedAlpha
+				|| (sampled!=sampling && sampled!=ResidencyRecord.SAMPLING_UNKNOWN && sampling!=ResidencyRecord.SAMPLING_UNKNOWN)
 				|| (migrationArrayLane && keyFor(member.data)!=keyFor(first.data))))continue;
 			if(first==null){first=member;seedCursor=migrationCursor;}
 			// A memory-only single-cohort compaction needs no capacity evidence. Cross-cohort
 			// changes do: unrelated stable storage must not subsidize an arbitrary regrouping.
 			if(cohorts.length>0) { for(member in group.members)if(!hasBenefit(member.data)){usable=false;break;} if(!usable)continue; }
 			cohorts.push(group);count+=group.members.length;
+			if(sampling==ResidencyRecord.SAMPLING_UNKNOWN)sampling=sampled;
 		}
 		// A full bounded scan must not reset to the same anchor every planning interval.
 		// Skip consecutive members of that cohort when selecting the next anchor.
@@ -1374,7 +1384,7 @@ class ResidencyCoordinator implements ITextureUsageObserver implements ITextureB
 		trees=[];
 		for (group in families) group.family.dispose();
 		families = []; records = []; byData = new ObjectMap(); candidates = new Map(); candidateKeys = [];
-		arrayRejections=new Map();treeRejections=[null,null];admissionPolicy=null;
+		arrayRejections=new Map();treeRejections=new Map();admissionPolicy=null;
 		bindingFamilies=new ObjectMap();bindingPages=new ObjectMap();
 		resourceContext=null;resourceGeneration=0;
 		pendingCount = 0;
@@ -1520,6 +1530,27 @@ private class ResidencyRecord {
 	public var pixels:haxe.io.Bytes;
 	public var payload:TexturePayloadSnapshot;
 	public var queued:Bool = false;
+	/** The pool it was queued in, which may not be the one it belongs in any more. */
+	public var queuedIn:String;
+	public static inline var SAMPLING_UNKNOWN:Int = -1;
+	public static inline var SAMPLING_MIXED:Int = -2;
+	/** How it was seen to be sampled in every draw it was in. One seen both ways is packed with others that were. */
+	public var sampling(default,null):Int = SAMPLING_UNKNOWN;
+	public function noteSampling(value:Int):Void {
+		if(sampling==value || value==gx.rendering.TextureBatchCapabilities.SAMPLED_ANY_WAY)return;
+		sampling=sampling==SAMPLING_UNKNOWN ? value : SAMPLING_MIXED;
+	}
+	/** How all of them are sampled, as far as that is known of each. */
+	public static function samplingOfAll(records:Array<ResidencyRecord>):Int {
+		var all=SAMPLING_UNKNOWN;
+		for(record in records)if(record.sampling!=SAMPLING_UNKNOWN) {
+			if(all==SAMPLING_UNKNOWN)all=record.sampling;
+			else if(all!=record.sampling)return SAMPLING_MIXED;
+		}
+		return all;
+	}
+	/** Of the same layout and sampled alike: what can be in one array, and be drawn from it together. */
+	public function poolKey():String return TexturePayloadSnapshot.layoutKey(data)+":"+sampling;
 	public var preparing:Bool = false;
 	public var retryAfter:Float = 0;
 	public function new(data:TextureData, time:Float) { this.data = data; firstSeen = lastSeen = time; }

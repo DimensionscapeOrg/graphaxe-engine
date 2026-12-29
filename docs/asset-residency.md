@@ -62,8 +62,17 @@ frequency changes are reconsidered on the bounded periodic retry. Set the interv
 to zero to disable backoff for comparison. Immediate promotion still honors rejection
 policy and never bypasses allocation or ownership constraints.
 
+A page or an array is sampled one way in a draw, so pictures that are drawn sharp and
+pictures that are drawn smooth never share one: a draw that has both would end at every
+change from one to the other. Array candidates, tree pages and migration cohorts are kept
+apart by how their pictures were seen to be sampled, and the estimate counts such changes
+too. A picture that was drawn both ways is only put with others that were. A plain color
+takes a slot of a draw, as the renderer's white pixel, but is never packed. A picture that
+repeats, or is drawn beyond its edge, stays by itself, and what is drawn along with it can
+still be packed.
+
 Only negative decisions are cached: one last proposal per live array candidate key
-and one mixed-tree pool per premultiplication class. They share the bounded candidate
+and one mixed-tree pool per premultiplication class and way of sampling. They share the bounded candidate
 queues; removed keys, empty pools, context reset and coordinator close drop snapshots.
 Deadline-interrupted tree searches preserve only fully evaluated negative sizes and
 resume at the first unchecked page size; they never reject the whole pool. A cost-rejected array
@@ -637,7 +646,8 @@ The `tests` folder includes focused policy smoke tests and native GPU oracles fo
 source identity, permissions, stale placements, preparation, refresh, migration,
 cost evidence, recovery, dynamic text/theme producers, external bindings and model
 instancing. Native pixel oracles compare against original unbatched sources and
-check actual draw/upload counts. Controlled fallback fixtures are not certifications
+check actual draw/upload counts. `GraphicsTestMain` runs them all: `haxe test-graphics.hxml` in
+headless Chrome, `tests/native/graphics` with the PC's own driver. Controlled fallback fixtures are not certifications
 of unsupported hardware, browser/mobile drivers or representative live FPS.
 
 `AdmissionBackoffSmoke` covers periodic retry, source/cohort changes, budget and

@@ -50,7 +50,7 @@ class ResidencyCostModel {
 	private function store(key:String,sources:Array<TextureData>,capacity:Int,breaks:Int,capabilities:TextureBatchCapabilities,instanceLimit:Int,domain:String):Bool {
 		if (sources.length < 2 || sources.length > options.maxBenefitEntries || capacity < 1 || breaks < (instanceLimit>0 ? 0 : 1)) return false;
 		var sample = keys.get(key);
-		if (sample != null && (!valid(sample) || !matchesSources(sample,sources) || sample.breaks!=breaks || sample.capacity!=capacity)) { remove(sample); sample = null; }
+		if (sample != null && (!valid(sample) || !matchesSources(sample,sources,capabilities) || sample.breaks!=breaks || sample.capacity!=capacity)) { remove(sample); sample = null; }
 		if (sample == null) {
 			sample = new BenefitWindow(key,sources,capacity,breaks,frame,time,capabilities,instanceLimit,domain);
 			// Only trust windows whose representation model explains observed submissions.
@@ -158,17 +158,17 @@ class ResidencyCostModel {
 		}
 		for(sample in touched.keys())if(sample.instanceLimit==0 && sample.capabilities!=null && sample.capabilities.standardBatchShaders
 			&& sample.usedFrames>=options.minimumBenefitFrames && valid(sample)) {
-			var caps=sample.capabilities,slots=new ObjectMap<Dynamic,Bool>(),count=0,kind=-1,replacement={},changed=false;
-			for(entry in sample.sequence)if(selectedSet.exists(entry.data) && (array ? caps.arraySlots>0 : caps.allowsRegions)){changed=true;break;}
+			var caps=sample.capabilities,slots=new ObjectMap<Dynamic,Int>(),count=0,kind=-1,replacement={},changed=false;
+			for(entry in sample.sequence)if(selectedSet.exists(entry.data) && (array ? caps.arraySlots>0 : entry.region)){changed=true;break;}
 			for(entry in sample.sequence) {
-				var replaces=selectedSet.exists(entry.data) && (array ? caps.arraySlots>0 : caps.allowsRegions);
+				var replaces=selectedSet.exists(entry.data) && (array ? caps.arraySlots>0 : entry.region);
 				var nextKind=replaces ? (array ? 1 : 0) : entry.kind,identity:Dynamic=replaces ? replacement : entry.unit;
 				var capacity=nextKind==1 ? caps.arraySlots : caps.textureSlots;
-				if(kind!=nextKind || (!slots.exists(identity) && count>=capacity)) {
+				if(kind!=nextKind || !fits(slots,identity,entry.sampling,count,capacity)) {
 					if(!add(kind,count) || (changed && kind==0 && count==1 && !add(kind,count,true)))return null;
 					slots=new ObjectMap();count=0;kind=nextKind;
 				}
-				if(!slots.exists(identity)){slots.set(identity,true);count++;}
+				if(take(slots,identity,entry.sampling))count++;
 			}
 			if(!add(kind,count) || (changed && kind==0 && count==1 && !add(kind,count,true)))return null;
 		}
@@ -183,7 +183,7 @@ class ResidencyCostModel {
 				|| (entry.payload!=null && !entry.payload.matches())
 				|| data.width != entry.width || data.height != entry.height || data.premultipliedAlpha != entry.pma
 				|| data.arrayFamily != entry.family || data.arrayFamilyLayer != entry.layer || data.allowFamilyPlacement != entry.consent
-				|| unit(data,sample.capabilities,sample.instanceLimit>0) != entry.unit) {
+				|| unit(data,sample.capabilities,sample.instanceLimit>0,entry.region) != entry.unit) {
 				sample.invalidated=true;revision++;return false;
 			}
 		}
@@ -210,38 +210,52 @@ class ResidencyCostModel {
 		}
 		return mask;
 	}
-	private static function matchesSources(sample:BenefitWindow,sources:Array<TextureData>):Bool {
+	private static function matchesSources(sample:BenefitWindow,sources:Array<TextureData>,capabilities:TextureBatchCapabilities):Bool {
 		if(sample.sequence.length!=sources.length)return false;
-		for(i in 0...sources.length)if(sample.sequence[i].data!=sources[i])return false;
+		for(i in 0...sources.length) {
+			var entry=sample.sequence[i];
+			if(entry.data!=sources[i] || (capabilities!=null && (entry.sampling!=capabilities.samplingOf(i) || entry.region!=capabilities.allowsRegion(i))))return false;
+		}
 		return true;
 	}
-	private static function unit(data:TextureData, ?capabilities:TextureBatchCapabilities,external:Bool=false):Dynamic {
-		var backing = backingData(data,capabilities,external);
+	/** Whether a draw can take one more picture: its page or array has a slot, sampled the same way, or there is one left. */
+	private static function fits(slots:ObjectMap<Dynamic,Int>,identity:Dynamic,sampling:Int,count:Int,capacity:Int):Bool {
+		if(!slots.exists(identity))return count<capacity;
+		var taken=slots.get(identity);
+		return taken==sampling || taken==TextureBatchCapabilities.SAMPLED_ANY_WAY || sampling==TextureBatchCapabilities.SAMPLED_ANY_WAY;
+	}
+	/** Whether that took a slot of its own. */
+	private static function take(slots:ObjectMap<Dynamic,Int>,identity:Dynamic,sampling:Int):Bool {
+		if(slots.exists(identity))return false;
+		slots.set(identity,sampling);return true;
+	}
+	private static function unit(data:TextureData, ?capabilities:TextureBatchCapabilities,external:Bool=false,region:Bool=true):Dynamic {
+		var backing = backingData(data,capabilities,external,region);
 		return backing.arrayFamily != null && (capabilities == null || capabilities.arraySlots > 0) ? cast backing.arrayFamily : cast backing;
 	}
-	private static function backingData(data:TextureData, ?capabilities:TextureBatchCapabilities,external:Bool=false):TextureData {
+	private static function backingData(data:TextureData, ?capabilities:TextureBatchCapabilities,external:Bool=false,region:Bool=true):TextureData {
 		var placement = data.placement;
-		return placement != null && placement.valid && (capabilities == null || capabilities.allowsRegions || placement.identityUV)
+		return placement != null && placement.valid && (region || placement.identityUV)
 			&& (!external || capabilities.arraySlots>0 || placement.backing.data.arrayFamily==null)
 			? placement.backing.data : data;
 	}
 	private static function simulate(sample:BenefitWindow, selected:ObjectMap<TextureData,Bool>, array:Bool):Int {
 		if(sample.instanceLimit>0)return simulateInstances(sample,selected,array);
-		var slots = new ObjectMap<Dynamic,Bool>(), count = 0, batches = 0, previousKind = -1;
+		var slots = new ObjectMap<Dynamic,Int>(), count = 0, batches = 0, previousKind = -1;
 		var replacement = {};
 		for (entry in sample.sequence) {
 			var capabilities = sample.capabilities;
 			var replaces = selected != null && selected.exists(entry.data)
-				&& (capabilities == null || (array ? capabilities.arraySlots > 0 : capabilities.allowsRegions));
+				&& (array ? capabilities == null || capabilities.arraySlots > 0 : entry.region);
 			var kind = replaces ? (array ? 1 : 0) : entry.kind;
 			var identity:Dynamic = replaces ? replacement : entry.unit;
 			// Be conservative about crossing 2D/array paths. The real batcher can sometimes use
 			// individual 2D copies; never count such a transition as a guaranteed free merge.
 			var capacity = capabilities != null ? (kind == 1 ? capabilities.arraySlots : capabilities.textureSlots) : sample.capacity;
-			if (previousKind != kind || (!slots.exists(identity) && count >= capacity)) {
+			if (previousKind != kind || !fits(slots,identity,entry.sampling,count,capacity)) {
 				batches++; slots = new ObjectMap(); count = 0; previousKind = kind;
 			}
-			if (!slots.exists(identity)) { slots.set(identity,true); count++; }
+			if (take(slots,identity,entry.sampling)) count++;
 		}
 		return batches;
 	}
@@ -286,7 +300,7 @@ private class BenefitWindow {
 		this.key = key; this.capacity = capacity; this.breaks = breaks; this.capabilities = capabilities;
 		this.instanceLimit=instanceLimit;this.domain=domain;
 		firstFrame = lastFrame = frame; lastTime = time;
-		sequence = [for (data in sources) new BenefitEntry(data,capabilities,instanceLimit>0)];
+		sequence = [for (index in 0...sources.length) new BenefitEntry(sources[index],index,capabilities,instanceLimit>0)];
 	}
 }
 @:access(gxe.assets._internal.ResidencyCostModel)
@@ -303,12 +317,17 @@ private class BenefitEntry {
 	public var automatic:Bool;
 	public var unit:Dynamic;
 	public var kind:Int;
-	public function new(data:TextureData, capabilities:TextureBatchCapabilities,external:Bool) {
+	/** How it's sampled, by the number Graphaxe tells: one page or array is sampled one way in a draw. */
+	public var sampling:Int;
+	/** Whether it could be drawn from a part of a page here. */
+	public var region:Bool;
+	public function new(data:TextureData, index:Int, capabilities:TextureBatchCapabilities,external:Bool) {
+		sampling = capabilities != null ? capabilities.samplingOf(index) : 0; region = capabilities == null || capabilities.allowsRegion(index);
 		this.data = data; revision = data.contentRevision; width = data.width; height = data.height;
 		if((data.isCompressed() || data.uploadOnly) && gx.textures.TexturePayloadSnapshot.canBorrow(data))payload=new gx.textures.TexturePayloadSnapshot(data);
 		pma = data.premultipliedAlpha; family = data.arrayFamily; layer = data.arrayFamilyLayer;
-		consent = data.allowFamilyPlacement; automatic=data.automaticBatching; unit = ResidencyCostModel.unit(data,capabilities,external);
-		var backing = ResidencyCostModel.backingData(data,capabilities,external);
+		consent = data.allowFamilyPlacement; automatic=data.automaticBatching; unit = ResidencyCostModel.unit(data,capabilities,external,region);
+		var backing = ResidencyCostModel.backingData(data,capabilities,external,region);
 		kind = backing.arrayFamily != null && (capabilities == null || capabilities.arraySlots > 0) ? 1 : 0;
 	}
 }
