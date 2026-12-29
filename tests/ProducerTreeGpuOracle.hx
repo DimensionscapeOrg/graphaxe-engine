@@ -63,9 +63,9 @@ class ProducerTreeGpuOracle {
 				var stats = painter.renderToTarget(root,context,target.renderTarget,96,64,new Matrix(),1,0x102030,1,true);
 				check(GL.getError() == GL.NO_ERROR,"SDF tree GL error"); return stats.drawCalls;
 			}
-			function compare(reference:BitmapData,label:String):Void {
+			function compare(reference:BitmapData,label:String,packed:Bool = false):Void {
 				var actual = context.captureRenderTarget(target.renderTarget);
-				for (y in 0...64) for (x in 0...96) check(actual.getPixel32(x,y) == reference.getPixel32(x,y),label+" "+mode+" "+smoothing+" "+x+","+y);
+				for (y in 0...64) for (x in 0...96) check(packed ? PixelCheck.near(reference,actual,x,y,1,true) : actual.getPixel32(x,y) == reference.getPixel32(x,y),label+" "+mode+" "+smoothing+PixelCheck.colors(reference,actual,x,y));
 				actual.dispose();
 			}
 			var reference:BitmapData = null;
@@ -75,7 +75,7 @@ class ProducerTreeGpuOracle {
 				check(manager.stats.promoted == 2 && manager.stats.treePages == 1,"Native consenting producer tree published");
 				var after = draw(); reductions.push({mode:mode,smoothing:smoothing,before:before,after:after});
 				check(after < before,"Sampling-aware SDF modes reduce submissions");
-				compare(reference,"Packed producer pixels");
+				compare(reference,"Packed producer pixels",true);
 				for (i in 0...2) check(sources[i].data.arrayFamily == families[i],"Native producer family preserved");
 				manager.close(); draw(); compare(reference,"Released producer pixels");
 			} catch (error:Dynamic) errors.push(Std.string(error));

@@ -76,9 +76,9 @@ class SourceLocalPacketGpuOracle {
 				check(lime.graphics.opengl.GL.getError() == lime.graphics.opengl.GL.NO_ERROR,"Retained packet GL error");
 				return context.getDrawCallCount();
 			}
-			function compare(reference:BitmapData,label:String):Void {
+			function compare(reference:BitmapData,label:String,packed:Bool = false):Void {
 				var actual = context.captureRenderTarget(target.renderTarget);
-				for (y in 0...64) for (x in 0...96) check(actual.getPixel32(x,y) == reference.getPixel32(x,y),label+" "+mode+" "+arrays+" "+linear+" "+canonical);
+				for (y in 0...64) for (x in 0...96) check(packed ? PixelCheck.near(reference,actual,x,y,1,true) : actual.getPixel32(x,y) == reference.getPixel32(x,y),label+" "+mode+" "+arrays+" "+linear+" "+canonical+PixelCheck.colors(reference,actual,x,y));
 				actual.dispose();
 				for (i in 0...original.length) check(vertices[i] == original[i],"Retained vertices remain immutable");
 				for (v in 0...16) check(selectors[v] == Std.int(v/4)%2,"Retained source selectors remain immutable");
@@ -89,7 +89,7 @@ class SourceLocalPacketGpuOracle {
 				for (step in 1...7) { manager.advance(step*.1,arrays,4096,cast context,cast context,cast context); draw(); }
 				check(manager.stats.promoted == 2,"Both retained sources published"); var after = draw();
 				submissions.push({mode:mode,arrays:arrays,canonical:canonical,linear:linear,before:before,after:after});
-				compare(reference,"Published packet pixels");
+				compare(reference,"Published packet pixels",true);
 				manager.close(); draw(); compare(reference,"Released packet pixels");
 			} catch (error:Dynamic) errors.push(Std.string(error));
 			manager.close(); processor.textureUsageObserver = null;

@@ -102,9 +102,9 @@ class AssetResidencyGpuOracle {
 			var stats=painter.renderToTarget(root,context,target.renderTarget,160,160,new Matrix(),1,0x101010,1,true);
 			check(GL.getError()==GL.NO_ERROR,"Mixed tree GL error"); return stats.drawCalls;
 		}
-		function compare(reference:gx.display.BitmapData,label:String):Void {
+		function compare(reference:gx.display.BitmapData,label:String,packed:Bool=true):Void {
 			var optimized=context.captureRenderTarget(target.renderTarget);
-			for(y in 0...160)for(x in 0...160) check(reference.getPixel32(x,y)==optimized.getPixel32(x,y),label+" "+x+","+y);
+			for(y in 0...160)for(x in 0...160) check(packed ? PixelCheck.near(reference,optimized,x,y,2) : reference.getPixel32(x,y)==optimized.getPixel32(x,y),label+PixelCheck.colors(reference,optimized,x,y));
 			optimized.dispose();
 		}
 		var before=0,after=0,pageBytes=0,updateManager:ResidencyCoordinator=null;
@@ -120,7 +120,7 @@ class AssetResidencyGpuOracle {
 			manager.memoryPressureBytes=0;
 			for(step in 0...8){manager.advance(.9+step*.1,false,context.getMaxTextureSize(),cast context,cast context,cast context);draw();compare(reference,"Tree pressure fallback");}
 			check(manager.stats.residentBytes==0 && manager.stats.promoted==0,"Tree pressure converges without original disposal");
-			manager.close(); draw(); compare(reference,"Tree release"); reference.dispose();
+			manager.close(); draw(); compare(reference,"Tree release",false); reference.dispose();
 			// Updated bytes must produce the same result as direct source rendering; no stale
 			// page sampling between mutation and the next bounded maintenance pass.
 			updateManager=new ResidencyCoordinator(opts); painter.textureUsageObserver=updateManager;

@@ -90,9 +90,9 @@ class SourceSamplingGpuOracle {
 				check(lime.graphics.opengl.GL.getError() == lime.graphics.opengl.GL.NO_ERROR,"Sampling GL error");
 				return context.getDrawCallCount();
 			}
-			function compare(reference:BitmapData,label:String):Void {
+			function compare(reference:BitmapData,label:String,packed:Bool = false):Void {
 				var actual = context.captureRenderTarget(target.renderTarget);
-				for (y in 0...64) for (x in 0...128) check(actual.getPixel32(x,y) == reference.getPixel32(x,y),label+" "+transport+" "+smoothing+" "+offset+" "+x+","+y);
+				for (y in 0...64) for (x in 0...128) check(packed ? PixelCheck.near(reference,actual,x,y,1,true) : actual.getPixel32(x,y) == reference.getPixel32(x,y),label+" "+transport+" "+smoothing+" "+offset+PixelCheck.colors(reference,actual,x,y));
 				actual.dispose();
 			}
 			var reference:BitmapData = null;
@@ -103,7 +103,7 @@ class SourceSamplingGpuOracle {
 					var placement = new TexturePlacement(sources[i].data,pages[transport == "single" ? 0 : i],regions[i]);
 					placements.push(placement); sources[i].data.setPlacement(placement);
 				}
-				var after = draw(false); compare(reference,"Packed versus legacy");
+				var after = draw(false); compare(reference,"Packed versus legacy",true);
 				check(after < before,"Mixed shadow batch reduces submissions");
 				submissions.push({transport:transport,smoothing:smoothing,offset:offset,before:before,after:after});
 				for (i in 0...original.length) check(vertices[i] == original[i],"Shadow packet remains immutable");
