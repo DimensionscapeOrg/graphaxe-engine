@@ -123,6 +123,87 @@ graphaxe test windows
 
 The depth and stencil buffers are for the 3D view, which every game has.
 
+### Keep the game apart from the picture
+
+The crate's game and its pictures share one state to keep the example short. In a bigger game, put the rules in classes of
+their own and let the state show them. `gxe.physics` doesn't need the display list, so such a class also runs without a
+window, in a test for example. `src/CrateWorld.hx`:
+
+```haxe
+import gxe.physics.two.Body2D;
+import gxe.physics.two.BodyType2D;
+import gxe.physics.two.World2D;
+
+class CrateWorld
+{
+	public final crate:Body2D;
+
+	final world = new World2D().setGravity(0, 9.8);
+
+	public function new()
+	{
+		var floor = world.createBody(BodyType2D.STATIC).setPosition(9.6, 10.4);
+		floor.addBox(19.2, 0.8);
+		crate = world.createBody().setPosition(9.6, 2);
+		crate.addBox(1, 1);
+	}
+
+	public function jump():Void
+	{
+		crate.setLinearVelocity(0, -6);
+	}
+
+	public function step(delta:Float):Void
+	{
+		world.step(delta);
+	}
+
+	public function destroy():Void
+	{
+		world.destroy();
+	}
+}
+```
+
+The state then has the pictures and the keys:
+
+```haxe
+class PlayState extends GameState
+{
+	static inline var METER = 50.0; // pixels
+
+	var game = new CrateWorld();
+	var picture = new Quad(METER, METER, 0xF4D35E);
+
+	override public function create():Void
+	{
+		var ground = new Quad(960, 40, 0x3A5A40);
+		ground.y = 500;
+		contentRoot.addChild(ground);
+		contentRoot.addChild(picture);
+		picture.alignPivot();
+
+		context.input.bindKeyAction("jump", KeyCode.SPACE);
+	}
+
+	override public function update(delta:Float):Void
+	{
+		super.update(delta);
+		if (context.input.wasActionPressed("jump")) game.jump();
+		game.step(delta);
+		picture.x = game.crate.x * METER;
+		picture.y = game.crate.y * METER;
+		picture.rotation = game.crate.angle;
+	}
+
+	override public function destroy():Void
+	{
+		game.destroy();
+		super.destroy();
+	}
+}
+```
+
 ## How a game is put together
 
 `GameApplication` is the root of the display list. It has an `Engine`, which runs the input and the state stack, and one
